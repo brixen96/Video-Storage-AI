@@ -172,11 +172,13 @@ func getTagSummariesHandler(c *gin.Context) {
 }
 
 // reviewByTagHandler handles POST /api/v1/visual-tags/review-by-tag
-// Body: {"tag_name": "Big Tits", "approve": true, "min_confidence": 0.8}
-// Approves/rejects every pending suggestion for that tag in one transaction.
+// Body: {"tag_name": "Big Tits", "content_type": "regular", "approve": true, "min_confidence": 0.8}
+// Approves/rejects every pending suggestion for that tag IN THAT CONTENT TYPE.
+// content_type is required because tag names are not unique across categories.
 func reviewByTagHandler(c *gin.Context) {
 	var req struct {
 		TagName       string  `json:"tag_name"`
+		ContentType   string  `json:"content_type"`
 		Approve       bool    `json:"approve"`
 		MinConfidence float64 `json:"min_confidence"`
 	}
@@ -188,8 +190,11 @@ func reviewByTagHandler(c *gin.Context) {
 		respondBadRequest(c, "tag_name is required", nil)
 		return
 	}
+	if req.ContentType == "" {
+		req.ContentType = "regular"
+	}
 
-	applied, err := ensureVideoVisionService().ReviewByTag(req.TagName, req.Approve, req.MinConfidence)
+	applied, err := ensureVideoVisionService().ReviewByTag(req.TagName, req.ContentType, req.Approve, req.MinConfidence)
 	if err != nil {
 		respondInternalError(c, "Failed to review tag", err)
 		return
@@ -200,9 +205,10 @@ func reviewByTagHandler(c *gin.Context) {
 		action = "approved"
 	}
 	respondSuccess(c, gin.H{
-		"tag_name": req.TagName,
-		"applied":  applied,
-		"action":   action,
+		"tag_name":     req.TagName,
+		"content_type": req.ContentType,
+		"applied":      applied,
+		"action":       action,
 	}, "Bulk "+action+" complete")
 }
 

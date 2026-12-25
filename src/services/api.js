@@ -133,8 +133,13 @@ export const visualTagsAPI = {
 	getSuggestions: (params = {}) => api.get('/visual-tags/suggestions', { params }),
 	review: (ids, approve) => api.post('/visual-tags/review', { ids, approve }),
 	getTagSummary: () => api.get('/visual-tags/tag-summary'),
-	reviewByTag: (tagName, approve, minConfidence = 0) =>
-		api.post('/visual-tags/review-by-tag', { tag_name: tagName, approve, min_confidence: minConfidence }),
+	reviewByTag: (tagName, contentType, approve, minConfidence = 0) =>
+		api.post('/visual-tags/review-by-tag', {
+			tag_name: tagName,
+			content_type: contentType,
+			approve,
+			min_confidence: minConfidence,
+		}),
 	getStats: () => api.get('/visual-tags/stats'),
 	// Background scan — start returns immediately, poll status for progress
 	startScan: (payload = {}) => api.post('/visual-tags/scan/start', payload),

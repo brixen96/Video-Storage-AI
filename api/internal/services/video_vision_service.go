@@ -123,10 +123,14 @@ type VisualTagSuggestion struct {
 	VideoTitle string  `json:"video_title,omitempty"`
 	Thumbnail  string  `json:"thumbnail_path,omitempty"`
 	TagName    string  `json:"tag_name"`
-	Confidence float64 `json:"confidence"`
-	Reason     string  `json:"reason"`
-	Status     string  `json:"status"`
-	CreatedAt  string  `json:"created_at,omitempty"`
+	// ContentType is the video's own content type (regular/zoo/3d). The tag
+	// name alone is ambiguous — the library has the same name in several
+	// categories — so the UI shows which taxonomy this suggestion belongs to.
+	ContentType string  `json:"content_type,omitempty"`
+	Confidence  float64 `json:"confidence"`
+	Reason      string  `json:"reason"`
+	Status      string  `json:"status"`
+	CreatedAt   string  `json:"created_at,omitempty"`
 }
 
 // VisualScanResult reports what a single-video scan produced.
@@ -533,22 +537,31 @@ func (s *VideoVisionService) queueSuggestions(videoID int64, a VisualAnalysis) (
 		}
 	}
 
-	// Filter to tags that actually exist in the library. This is the whole point
-	// of the function: never invent taxonomy.
-	existing, err := s.existingTagNames()
+	// Filter to tags that actually exist in the library, IN THE VIDEO'S OWN
+	// CONTENT TYPE. This is the whole point of the function: never invent
+	// taxonomy, and never cross-contaminate categories.
+	//
+	// Category is part of a tag's identity here, not decoration. "Blowjob"
+	// exists only as a zoo tag; applying it to a regular video would be wrong
+	// even though the name matches. Same for Amateur (zoo + regular) and BBC
+	// (3d + regular), where a name-only lookup picks whichever row SQLite
+	// happens to return first.
+	contentType := s.videoContentType(videoID)
+	existing, err := s.existingTagsByCategory()
 	if err != nil {
 		log.Printf("[Vision] failed to load existing tags, skipping suggestion queue: %v", err)
 		return nil, nil
 	}
+	allowed := existing[contentType]
 
 	names := make([]string, 0, len(best))
 	var skipped []string
 	for n := range best {
-		if _, ok := existing[strings.ToLower(n)]; ok {
+		if _, ok := allowed[strings.ToLower(n)]; ok {
 			names = append(names, n)
 		} else {
-			skipped = append(skipped, n)
-			log.Printf("[Vision] video %d: dropping suggestion %q — no matching tag in library", videoID, n)
+			skipped = append(skipped, fmt.Sprintf("%s (no %s tag)", n, contentType))
+			log.Printf("[Vision] video %d: dropping suggestion %q — no matching tag in the %q content type", videoID, n, contentType)
 		}
 	}
 	sort.Strings(names)
@@ -573,33 +586,58 @@ func (s *VideoVisionService) queueSuggestions(videoID int64, a VisualAnalysis) (
 		}
 		id, _ := res.LastInsertId()
 		out = append(out, VisualTagSuggestion{
-			ID:         id,
-			VideoID:    videoID,
-			TagName:    c.name,
-			Confidence: c.conf,
-			Reason:     c.reason,
-			Status:     "pending",
+			ID:          id,
+			VideoID:     videoID,
+			TagName:     c.name,
+			ContentType: contentType,
+			Confidence:  c.conf,
+			Reason:      c.reason,
+			Status:      "pending",
 		})
 	}
 	return out, skipped
 }
 
-// existingTagNames returns a lowercase set of every tag name in the library.
+// videoContentType returns a video's content type, defaulting to 'regular'.
+// Used to scope tag matching to the right taxonomy.
+func (s *VideoVisionService) videoContentType(videoID int64) string {
+	var ct string
+	if err := s.db.QueryRow(`SELECT COALESCE(content_type, 'regular') FROM videos WHERE id = ?`, videoID).
+		Scan(&ct); err != nil || strings.TrimSpace(ct) == "" {
+		return "regular"
+	}
+	return strings.TrimSpace(ct)
+}
+
+// existingTagsByCategory returns category -> set of lowercase tag names.
 // Loaded per scan (not cached) so a tag added in the Tags page is usable
 // immediately without a service restart.
-func (s *VideoVisionService) existingTagNames() (map[string]struct{}, error) {
-	rows, err := s.db.Query(`SELECT name FROM tags`)
+//
+// Keyed by category because the library legitimately has the SAME tag name in
+// different content types (Amateur as zoo + regular, BBC as 3d + regular, Dog
+// as zoo + 3d, High Heels in all three). A flat name set would let a zoo-only
+// tag like "Blowjob" be applied to a regular video.
+func (s *VideoVisionService) existingTagsByCategory() (map[string]map[string]struct{}, error) {
+	rows, err := s.db.Query(`SELECT name, COALESCE(category, 'regular') FROM tags`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load tags: %w", err)
 	}
 	defer rows.Close()
 
-	out := make(map[string]struct{}, 64)
+	out := make(map[string]map[string]struct{}, 4)
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err == nil {
-			out[strings.ToLower(strings.TrimSpace(name))] = struct{}{}
+		var name, category string
+		if err := rows.Scan(&name, &category); err != nil {
+			continue
 		}
+		category = strings.TrimSpace(category)
+		if category == "" {
+			category = "regular"
+		}
+		if out[category] == nil {
+			out[category] = make(map[string]struct{}, 64)
+		}
+		out[category][strings.ToLower(strings.TrimSpace(name))] = struct{}{}
 	}
 	return out, rows.Err()
 }
@@ -676,6 +714,7 @@ func (s *VideoVisionService) GetPendingSuggestions(limit, offset int, minConfide
 
 	rows, err := s.db.Query(`
 		SELECT s.id, s.video_id, COALESCE(v.title, ''), COALESCE(v.thumbnail_path, ''),
+		       COALESCE(v.content_type, 'regular'),
 		       s.tag_name, s.confidence, s.reason, s.status, s.created_at
 		FROM visual_tag_suggestions s
 		JOIN videos v ON v.id = s.video_id
@@ -690,7 +729,7 @@ func (s *VideoVisionService) GetPendingSuggestions(limit, offset int, minConfide
 	var out []VisualTagSuggestion
 	for rows.Next() {
 		var sg VisualTagSuggestion
-		if err := rows.Scan(&sg.ID, &sg.VideoID, &sg.VideoTitle, &sg.Thumbnail,
+		if err := rows.Scan(&sg.ID, &sg.VideoID, &sg.VideoTitle, &sg.Thumbnail, &sg.ContentType,
 			&sg.TagName, &sg.Confidence, &sg.Reason, &sg.Status, &sg.CreatedAt); err != nil {
 			log.Printf("[Vision] failed to scan suggestion: %v", err)
 			continue
@@ -725,7 +764,9 @@ func (s *VideoVisionService) ReviewSuggestions(ids []int64, approve bool) (int, 
 		}
 
 		if approve {
-			tagID, err := s.lookupTagID(tagName)
+			// Resolve the tag inside the VIDEO's own content type. A name-only
+			// lookup could attach a zoo tag to a regular video.
+			tagID, err := s.lookupTagID(tagName, s.videoContentType(videoID))
 			if err != nil {
 				return applied, err
 			}
@@ -742,19 +783,28 @@ func (s *VideoVisionService) ReviewSuggestions(ids []int64, approve bool) (int, 
 	return applied, nil
 }
 
-// ReviewByTag approves or rejects EVERY pending suggestion for one tag name.
+// ReviewByTag approves or rejects EVERY pending suggestion for one tag name
+// WITHIN ONE CONTENT TYPE.
 //
 // This is the scale escape hatch. A full library scan produces tens of
 // thousands of suggestions; approving them card-by-card is not a workflow
 // anyone would finish. Reviewing per-tag ("yes, all 4,000 'Big Tits' calls are
 // right") is the only shape that actually works at 20k videos.
 //
+// contentType is required because tag names are not unique across categories:
+// "Amateur" exists as both zoo and regular, so a name-only bulk approve would
+// mix two different taxonomies in one action.
+//
 // minConfidence lets Brix say "approve everything above 80%" and leave the
 // uncertain tail for individual review.
-func (s *VideoVisionService) ReviewByTag(tagName string, approve bool, minConfidence float64) (int, error) {
+func (s *VideoVisionService) ReviewByTag(tagName, contentType string, approve bool, minConfidence float64) (int, error) {
 	tagName = strings.TrimSpace(tagName)
 	if tagName == "" {
 		return 0, fmt.Errorf("tag_name is required")
+	}
+	contentType = strings.TrimSpace(contentType)
+	if contentType == "" {
+		contentType = "regular"
 	}
 	if minConfidence < 0 {
 		minConfidence = 0
@@ -768,9 +818,14 @@ func (s *VideoVisionService) ReviewByTag(tagName string, approve bool, minConfid
 	// Collect the ids first so we can apply tags and update status atomically
 	// per row without holding a read cursor open across writes.
 	rows, err := s.db.Query(`
-		SELECT id, video_id FROM visual_tag_suggestions
-		WHERE tag_name = ? AND status = 'pending' AND confidence >= ?`,
-		tagName, minConfidence)
+		SELECT s.id, s.video_id
+		FROM visual_tag_suggestions s
+		JOIN videos v ON v.id = s.video_id
+		WHERE s.tag_name = ?
+		  AND COALESCE(v.content_type, 'regular') = ?
+		  AND s.status = 'pending'
+		  AND s.confidence >= ?`,
+		tagName, contentType, minConfidence)
 	if err != nil {
 		return 0, fmt.Errorf("failed to query suggestions for %q: %w", tagName, err)
 	}
@@ -792,7 +847,7 @@ func (s *VideoVisionService) ReviewByTag(tagName string, approve bool, minConfid
 
 	var tagID int64
 	if approve {
-		tagID, err = s.lookupTagID(tagName)
+		tagID, err = s.lookupTagID(tagName, contentType)
 		if err != nil {
 			return 0, err
 		}
@@ -839,7 +894,10 @@ func (s *VideoVisionService) ReviewByTag(tagName string, approve bool, minConfid
 
 // TagSummary is one row of the per-tag review overview.
 type TagSummary struct {
-	TagName       string  `json:"tag_name"`
+	TagName string `json:"tag_name"`
+	// ContentType scopes the row. The same tag name can exist in several
+	// content types, and each is a separate taxonomy decision.
+	ContentType   string  `json:"content_type"`
 	Pending       int     `json:"pending"`
 	AvgConfidence float64 `json:"avg_confidence"`
 	MinConfidence float64 `json:"min_confidence"`
@@ -849,17 +907,20 @@ type TagSummary struct {
 	SampleThumb   string  `json:"sample_thumbnail"`
 }
 
-// GetTagSummaries groups the pending queue by tag so Brix can review in bulk.
+// GetTagSummaries groups the pending queue by tag AND content type so Brix can
+// review in bulk without mixing taxonomies.
 func (s *VideoVisionService) GetTagSummaries() ([]TagSummary, error) {
 	rows, err := s.db.Query(`
 		SELECT s.tag_name,
+		       COALESCE(v.content_type, 'regular') AS content_type,
 		       COUNT(*) AS pending,
 		       AVG(s.confidence) AS avg_conf,
 		       MIN(s.confidence) AS min_conf,
 		       MAX(s.confidence) AS max_conf
 		FROM visual_tag_suggestions s
+		JOIN videos v ON v.id = s.video_id
 		WHERE s.status = 'pending'
-		GROUP BY s.tag_name
+		GROUP BY s.tag_name, COALESCE(v.content_type, 'regular')
 		ORDER BY pending DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to summarise tags: %w", err)
@@ -869,7 +930,7 @@ func (s *VideoVisionService) GetTagSummaries() ([]TagSummary, error) {
 	var out []TagSummary
 	for rows.Next() {
 		var t TagSummary
-		if err := rows.Scan(&t.TagName, &t.Pending, &t.AvgConfidence, &t.MinConfidence, &t.MaxConfidence); err != nil {
+		if err := rows.Scan(&t.TagName, &t.ContentType, &t.Pending, &t.AvgConfidence, &t.MinConfidence, &t.MaxConfidence); err != nil {
 			continue
 		}
 		// Grab one representative video so the UI can show a thumbnail.
@@ -877,27 +938,40 @@ func (s *VideoVisionService) GetTagSummaries() ([]TagSummary, error) {
 			SELECT s.video_id, COALESCE(v.title,''), COALESCE(v.thumbnail_path,'')
 			FROM visual_tag_suggestions s
 			JOIN videos v ON v.id = s.video_id
-			WHERE s.tag_name = ? AND s.status = 'pending'
+			WHERE s.tag_name = ?
+			  AND COALESCE(v.content_type, 'regular') = ?
+			  AND s.status = 'pending'
 			ORDER BY s.confidence DESC
-			LIMIT 1`, t.TagName).Scan(&t.SampleVideoID, &t.SampleTitle, &t.SampleThumb)
+			LIMIT 1`, t.TagName, t.ContentType).Scan(&t.SampleVideoID, &t.SampleTitle, &t.SampleThumb)
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
-// lookupTagID returns the id of an EXISTING tag by name (case-insensitive).
+// lookupTagID returns the id of an EXISTING tag by name AND category.
 // It never creates a tag: the vision feature is only allowed to apply tags that
 // already exist in the library taxonomy. If a suggestion somehow references a
 // tag that has since been deleted, approval fails loudly rather than silently
 // inventing a new tag.
-func (s *VideoVisionService) lookupTagID(name string) (int64, error) {
+//
+// The category is required, not optional. Tag names are NOT unique across
+// content types (Amateur, BBC, Dog, High Heels all exist in more than one), so
+// a name-only lookup would return an arbitrary row and could attach a zoo tag
+// to a regular video.
+func (s *VideoVisionService) lookupTagID(name, category string) (int64, error) {
+	if strings.TrimSpace(category) == "" {
+		category = "regular"
+	}
 	var id int64
-	err := s.db.QueryRow(`SELECT id FROM tags WHERE LOWER(name) = LOWER(?)`, strings.TrimSpace(name)).Scan(&id)
+	err := s.db.QueryRow(`
+		SELECT id FROM tags
+		WHERE LOWER(name) = LOWER(?) AND COALESCE(category, 'regular') = ?`,
+		strings.TrimSpace(name), category).Scan(&id)
 	if err == sql.ErrNoRows {
-		return 0, fmt.Errorf("tag %q no longer exists in the library — create it on the Tags page first", name)
+		return 0, fmt.Errorf("tag %q does not exist in the %q content type — create it on the Tags page first", name, category)
 	}
 	if err != nil {
-		return 0, fmt.Errorf("failed to look up tag %q: %w", name, err)
+		return 0, fmt.Errorf("failed to look up tag %q in %q: %w", name, category, err)
 	}
 	return id, nil
 }

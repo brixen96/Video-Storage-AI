@@ -264,7 +264,7 @@
 								<div v-if="visualResult.skipped && visualResult.skipped.length" class="vs-skipped">
 									<font-awesome-icon :icon="['fas', 'circle-info']" class="me-1" />
 									No matching tag for: <b>{{ visualResult.skipped.join(', ') }}</b>
-									<span class="vs-skipped-hint">— add them on the Tags page to capture these</span>
+									<span class="vs-skipped-hint">— add them on the Tags page (in this video's content type) to capture these</span>
 								</div>
 								<div class="vs-attrs">
 									<span v-if="visualResult.analysis.body_type && visualResult.analysis.body_type !== 'not_visible'">

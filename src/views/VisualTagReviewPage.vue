@@ -103,7 +103,7 @@
 					<span class="text-muted small">Approve or reject every pending suggestion for a tag at once</span>
 				</div>
 				<div class="tag-summary-list">
-					<div v-for="t in tagSummaries" :key="t.tag_name" class="tag-summary-row">
+					<div v-for="t in tagSummaries" :key="t.tag_name + '|' + t.content_type" class="tag-summary-row">
 						<div class="ts-thumb">
 							<img
 								v-if="t.sample_thumbnail"
@@ -115,7 +115,12 @@
 							<font-awesome-icon v-else :icon="['fas', 'film']" />
 						</div>
 						<div class="ts-info">
-							<div class="ts-name">{{ t.tag_name }}</div>
+							<div class="ts-name">
+								{{ t.tag_name }}
+								<span class="content-type-badge" :class="'ct-' + (t.content_type || 'regular')">
+									{{ t.content_type || 'regular' }}
+								</span>
+							</div>
 							<div class="ts-meta">
 								{{ t.pending }} pending ·
 								avg {{ Math.round(t.avg_confidence * 100) }}% ·
@@ -125,18 +130,18 @@
 						<div class="ts-actions">
 							<button
 								class="btn btn-xs btn-success"
-								:disabled="bulkBusy === t.tag_name"
+								:disabled="bulkBusy === t.tag_name + '|' + t.content_type"
 								@click="reviewTag(t, true)"
-								title="Approve all pending suggestions for this tag"
+								title="Approve all pending suggestions for this tag in this content type"
 							>
-								<font-awesome-icon :icon="['fas', 'check']" :spin="bulkBusy === t.tag_name" />
+								<font-awesome-icon :icon="['fas', 'check']" :spin="bulkBusy === t.tag_name + '|' + t.content_type" />
 								Approve all
 							</button>
 							<button
 								class="btn btn-xs btn-outline-danger"
-								:disabled="bulkBusy === t.tag_name"
+								:disabled="bulkBusy === t.tag_name + '|' + t.content_type"
 								@click="reviewTag(t, false)"
-								title="Reject all pending suggestions for this tag"
+								title="Reject all pending suggestions for this tag in this content type"
 							>
 								<font-awesome-icon :icon="['fas', 'xmark']" />
 								Reject all
@@ -186,6 +191,9 @@
 					<div class="card-body">
 						<div class="tag-row">
 							<span class="tag-pill">{{ sg.tag_name }}</span>
+							<span class="content-type-badge" :class="'ct-' + (sg.content_type || 'regular')">
+								{{ sg.content_type || 'regular' }}
+							</span>
 							<span class="confidence" :class="confClass(sg.confidence)">
 								{{ Math.round(sg.confidence * 100) }}%
 							</span>
@@ -346,14 +354,15 @@ async function loadTagSummaries() {
 async function reviewTag(t, approve) {
 	const verb = approve ? 'Approve' : 'Reject'
 	const count = t.pending
-	if (!confirm(`${verb} all ${count} pending "${t.tag_name}" suggestions?`)) return
-	bulkBusy.value = t.tag_name
+	const ct = t.content_type || 'regular'
+	if (!confirm(`${verb} all ${count} pending "${t.tag_name}" (${ct}) suggestions?`)) return
+	bulkBusy.value = t.tag_name + '|' + ct
 	try {
-		const res = await visualTagsAPI.reviewByTag(t.tag_name, approve, 0)
+		const res = await visualTagsAPI.reviewByTag(t.tag_name, ct, approve, 0)
 		const payload = res?.data ?? res
 		const applied = payload?.applied ?? 0
 		await Promise.all([loadSuggestions(), loadStats(), loadTagSummaries()])
-		alert(`${verb}d ${applied} suggestion${applied === 1 ? '' : 's'} for "${t.tag_name}"`)
+		alert(`${verb}d ${applied} suggestion${applied === 1 ? '' : 's'} for "${t.tag_name}" (${ct})`)
 	} catch (e) {
 		console.error('Bulk review failed', e)
 		alert('Bulk review failed: ' + (e.message || e))
@@ -651,8 +660,7 @@ onUnmounted(() => {
 .tag-row {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	gap: 0.5rem;
+	gap: 0.4rem;
 	margin-bottom: 0.35rem;
 }
 
@@ -663,6 +671,37 @@ onUnmounted(() => {
 	font-weight: 600;
 	padding: 0.15rem 0.5rem;
 	border-radius: 999px;
+}
+
+/* Content-type badge — the same tag name can exist in several taxonomies,
+   so every suggestion states which one it belongs to. */
+.content-type-badge {
+	font-size: 0.62rem;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	padding: 0.1rem 0.35rem;
+	border-radius: 4px;
+	border: 1px solid transparent;
+	white-space: nowrap;
+}
+
+.content-type-badge.ct-regular {
+	background: rgba(13, 110, 253, 0.15);
+	color: #6ea8fe;
+	border-color: rgba(13, 110, 253, 0.4);
+}
+
+.content-type-badge.ct-zoo {
+	background: rgba(220, 53, 69, 0.15);
+	color: #ea868f;
+	border-color: rgba(220, 53, 69, 0.4);
+}
+
+.content-type-badge.ct-3d {
+	background: rgba(25, 135, 84, 0.15);
+	color: #75b798;
+	border-color: rgba(25, 135, 84, 0.4);
 }
 
 .confidence {
@@ -801,6 +840,10 @@ onUnmounted(() => {
 .ts-name {
 	font-weight: 600;
 	font-size: 0.9rem;
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	flex-wrap: wrap;
 }
 
 .ts-meta {

@@ -145,10 +145,16 @@ func (s *AICompanionService) registerVisionTools() {
 			return map[string]interface{}{"error": err.Error()}, nil
 		}
 
-		// Group by tag so the model can summarise counts without reading 30 rows.
+		// Group by tag AND content type so the model can summarise counts without
+		// reading 30 rows. The content type matters: the same tag name exists in
+		// several taxonomies, and they are separate review decisions.
 		counts := map[string]int{}
 		for _, sg := range suggestions {
-			counts[sg.TagName]++
+			key := sg.TagName
+			if sg.ContentType != "" {
+				key = sg.TagName + " (" + sg.ContentType + ")"
+			}
+			counts[key]++
 		}
 
 		return map[string]interface{}{
