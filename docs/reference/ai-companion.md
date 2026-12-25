@@ -184,10 +184,39 @@ Component: `AICompanionChat.vue` — 919 lines (refactored down from 1,830; temp
 - **POV standing line**: every context block (all add-ons + plain chat) now states — writes ONLY for Emil, never AS an NPC, never NPC dialogue FOR THE GAME (prediction of NPC behavior is fine). Enforced again in the review prompt.
 - One-click generation survives as the ✍️ **Write reply** quick chip (sends through plain chat).
 
+## Visual Frame-Scan Tag Suggestions (2026-12-21, category fix 2026-12-25)
+
+Vision analysis of 3 sampled frames per video → tag suggestions in a review queue.
+Nothing is ever auto-applied. Full implementation notes live in repo memory
+(`/memories/repo/architecture.md`); the load-bearing points:
+
+- **Model is `mistralai/mistral-small-3.2-24b-instruct`** — benchmarked against 14
+  candidates on real explicit frames. Qwen is rejected by Alibaba's content filter
+  (~60% fail), Gemini 403s, GPT-4o-mini refuses to describe. Do not change without
+  re-running that benchmark.
+- **Tag category is part of a tag's identity.** The library has the same tag name in
+  multiple content types (`Amateur` zoo+regular, `BBC` 3d+regular, `Dog` zoo+3d,
+  `High Heels` all three). Matching is therefore **strict same-category**: a regular
+  video only ever gets regular tags. `Blowjob` exists only as a zoo tag, so it is
+  dropped for regular videos and reported in `Skipped` as `Blowjob (no regular tag)`.
+  A name-only lookup was ambiguous and could apply a 3d tag to a regular video.
+- **Never invent taxonomy.** `lookupTagID(name, category)` never creates a tag; if a
+  suggestion references a deleted tag, approval fails loudly.
+- **Review is per-tag, not per-card.** A full scan yields tens of thousands of rows;
+  `POST /visual-tags/review-by-tag` takes `{tag_name, content_type, approve,
+  min_confidence}` and settles a whole tag in one transaction.
+- **`flexStrings`** accepts array OR bare string — mistral returns `"footwear":
+  "barefoot"` for one frame but `["none_visible"]` for three, and a plain `[]string`
+  would fail the entire response.
+- **ffmpeg needs `-pix_fmt yuvj420p`** or the mjpeg encoder writes 0 bytes.
+- Cost measured at **$0.00009/video** (3 frames @ 512px) — a 20k library pass ≈ $1.90.
+
 ## Abandoned / Superseded Approaches (don't revisit)
 - Background task queue — superseded by SSE streaming + progress callbacks
 - `run_analysis_in_background` — superseded by proactive insights system
 - WebSocket streaming for chat — SSE streaming used instead (WS hub exists for other features)
+- Vision tag matching by name only — superseded by strict same-content-type matching
+  (see above); a name-only lookup silently crossed taxonomies
 - Auto-react on file change (`autoReactKey` watcher) — acted on EVERY file change; superseded by the manual "NPC Responded!" button
 - Companion modes as mutually-exclusive forced framing — superseded by add-ons with normal chat as default
 - Min-length input + Dynamic toggle in the mini-chat — dynamic is now the only mode
