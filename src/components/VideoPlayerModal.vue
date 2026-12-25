@@ -87,7 +87,7 @@ export default {
 	computed: {
 		videoUrl() {
 			if (!this.video) return ''
-			const origin = window.VSAI_API_URL || 'http://localhost:8080'
+			const origin = window.VSAI_API_URL || 'http://localhost:3001'
 			return `${origin}/api/v1/videos/${this.video.id}/stream`
 		},
 		mimeType() {

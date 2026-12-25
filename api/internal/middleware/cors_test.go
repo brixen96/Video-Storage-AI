@@ -22,6 +22,7 @@ func TestCORSOriginPolicy(t *testing.T) {
 	}{
 		{"moz-extension://d3ac6365-05ea-4b01-9bd8-ad4b62ea5bbd", http.StatusOK},
 		{"http://localhost:3000", http.StatusOK},
+		{"http://localhost:3001", http.StatusOK},
 		{"http://127.0.0.1:8080", http.StatusOK},
 		{"", http.StatusOK},
 		{"http://evil.example.com", http.StatusForbidden},

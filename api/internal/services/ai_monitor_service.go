@@ -25,23 +25,23 @@ func NewAIMonitorService() *AIMonitorService {
 
 // AICallLog represents a single API call to OpenRouter
 type AICallLog struct {
-	ID               int64     `json:"id"`
-	InteractionID    string    `json:"interaction_id"`
-	Model            string    `json:"model"`
-	Endpoint         string    `json:"endpoint"`
-	StatusCode       int       `json:"status_code"`
-	PromptTokens     int       `json:"prompt_tokens"`
-	CompletionTokens int       `json:"completion_tokens"`
-	ReasoningTokens  int       `json:"reasoning_tokens"`
-	TotalTokens      int       `json:"total_tokens"`
-	CostUSD          float64   `json:"cost_usd"`
-	LatencyMs        int       `json:"latency_ms"`
-	RetryCount       int       `json:"retry_count"`
-	Success          bool      `json:"success"`
-	ErrorMessage     string    `json:"error_message,omitempty"`
-	RequestSizeBytes int       `json:"request_size_bytes"`
-	ResponseSizeBytes int      `json:"response_size_bytes"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID                int64     `json:"id"`
+	InteractionID     string    `json:"interaction_id"`
+	Model             string    `json:"model"`
+	Endpoint          string    `json:"endpoint"`
+	StatusCode        int       `json:"status_code"`
+	PromptTokens      int       `json:"prompt_tokens"`
+	CompletionTokens  int       `json:"completion_tokens"`
+	ReasoningTokens   int       `json:"reasoning_tokens"`
+	TotalTokens       int       `json:"total_tokens"`
+	CostUSD           float64   `json:"cost_usd"`
+	LatencyMs         int       `json:"latency_ms"`
+	RetryCount        int       `json:"retry_count"`
+	Success           bool      `json:"success"`
+	ErrorMessage      string    `json:"error_message,omitempty"`
+	RequestSizeBytes  int       `json:"request_size_bytes"`
+	ResponseSizeBytes int       `json:"response_size_bytes"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // AIToolLog represents a tool execution
@@ -60,12 +60,12 @@ type AIToolLog struct {
 // DashboardMetrics contains aggregated metrics for the monitoring dashboard
 type DashboardMetrics struct {
 	// Call statistics
-	TotalCalls       int     `json:"total_calls"`
-	SuccessfulCalls  int     `json:"successful_calls"`
-	FailedCalls      int     `json:"failed_calls"`
-	AvgLatencyMs     float64 `json:"avg_latency_ms"`
+	TotalCalls      int     `json:"total_calls"`
+	SuccessfulCalls int     `json:"successful_calls"`
+	FailedCalls     int     `json:"failed_calls"`
+	AvgLatencyMs    float64 `json:"avg_latency_ms"`
 	TotalTokensUsed int     `json:"total_tokens_used"`
-	TotalCostUSD     float64 `json:"total_cost_usd"`
+	TotalCostUSD    float64 `json:"total_cost_usd"`
 
 	// Token breakdown
 	TotalPromptTokens     int `json:"total_prompt_tokens"`
@@ -73,10 +73,10 @@ type DashboardMetrics struct {
 	TotalReasoningTokens  int `json:"total_reasoning_tokens"`
 
 	// Tool statistics
-	TotalToolCalls    int     `json:"total_tool_calls"`
-	SuccessfulTools   int     `json:"successful_tools"`
-	FailedTools       int     `json:"failed_tools"`
-	AvgToolLatencyMs  float64 `json:"avg_tool_latency_ms"`
+	TotalToolCalls   int     `json:"total_tool_calls"`
+	SuccessfulTools  int     `json:"successful_tools"`
+	FailedTools      int     `json:"failed_tools"`
+	AvgToolLatencyMs float64 `json:"avg_tool_latency_ms"`
 
 	// Model breakdown
 	ModelBreakdown []ModelStats `json:"model_breakdown"`
@@ -332,37 +332,47 @@ func (s *AIMonitorService) GetToolStats() ([]map[string]interface{}, error) {
 }
 
 // CalculateCost calculates the cost for a given model and token counts
-// Pricing per 1M tokens (as of late 2024)
+// Pricing per 1M tokens (verified against OpenRouter /api/v1/models, 2026-12-07)
 func CalculateCost(model string, promptTokens, completionTokens int) float64 {
 	// Define pricing for known models (per 1M tokens)
 	pricing := map[string]struct {
 		Prompt     float64
 		Completion float64
 	}{
-		"deepseek/deepseek-chat":          {0.14, 0.28},
-		"deepseek/deepseek-v4-flash":      {0.14, 0.28},
-		"deepseek/deepseek-coder":         {0.14, 0.28},
-		"openai/gpt-4o":                   {2.50, 10.00},
-		"openai/gpt-4o-mini":              {0.15, 0.60},
-		"anthropic/claude-3-5-sonnet":     {3.00, 15.00},
-		"anthropic/claude-3-5-haiku":      {0.80, 4.00},
-		"google/gemini-pro-1.5":           {1.25, 5.00},
-		"qwen/qwen-3.7-flash":            {0.03, 0.13},
-		"qwen/qwen3.8-omni-flash":        {0.03, 0.13},
+		// Models this app actually calls
+		"deepseek/deepseek-v4-flash-0731":   {0.06, 0.18},
+		"deepseek/deepseek-v4-flash":        {0.09, 0.18},
+		"deepseek/deepseek-v4.1-flash-1017": {0.02, 0.20},
+		"deepseek/deepseek-v4.1-flash":      {0.05, 0.48},
+		"deepseek/deepseek-v3.2-exp":        {0.27, 4.10},
+		"qwen/qwen3.8-omni-flash":           {0.15, 0.47},
+		"qwen/qwen3.7-flash":                {0.03, 0.13},
+		// Other models that may be selected via ask_model / config
+		"deepseek/deepseek-chat":      {0.32, 0.89},
+		"deepseek/deepseek-coder":     {0.14, 0.28},
+		"openai/gpt-4o":               {2.50, 10.00},
+		"openai/gpt-4o-mini":          {0.15, 0.60},
+		"anthropic/claude-3-5-sonnet": {3.00, 15.00},
+		"anthropic/claude-3-5-haiku":  {0.80, 4.00},
+		"google/gemini-pro-1.5":       {1.25, 5.00},
 	}
 
-	// Find matching pricing (try exact match first, then prefix match)
+	// Find matching pricing (exact match first, then longest partial match so
+	// results are deterministic regardless of map iteration order)
 	var promptPrice, completionPrice float64
 	if p, ok := pricing[model]; ok {
 		promptPrice = p.Prompt
 		completionPrice = p.Completion
 	} else {
-		// Try to find a partial match
+		bestLen := 0
 		for modelKey, p := range pricing {
-			if strings.Contains(model, modelKey) || strings.Contains(modelKey, model) {
+			if !strings.Contains(model, modelKey) && !strings.Contains(modelKey, model) {
+				continue
+			}
+			if len(modelKey) > bestLen {
+				bestLen = len(modelKey)
 				promptPrice = p.Prompt
 				completionPrice = p.Completion
-				break
 			}
 		}
 	}
@@ -382,17 +392,17 @@ func CalculateCost(model string, promptTokens, completionTokens int) float64 {
 
 // LLMCallResult contains the result of an LLM call with metadata for monitoring
 type LLMCallResult struct {
-	InteractionID string
-	Model         string
-	StatusCode    int
-	PromptTokens  int
+	InteractionID    string
+	Model            string
+	StatusCode       int
+	PromptTokens     int
 	CompletionTokens int
 	ReasoningTokens  int
-	RequestBytes  int
-	ResponseBytes int
-	LatencyMs     int
-	Success       bool
-	Error         string
+	RequestBytes     int
+	ResponseBytes    int
+	LatencyMs        int
+	Success          bool
+	Error            string
 }
 
 // MonitorLLMCall logs an LLM call to the monitoring system
@@ -400,19 +410,19 @@ func (s *AIMonitorService) MonitorCall(result *LLMCallResult) {
 	cost := CalculateCost(result.Model, result.PromptTokens, result.CompletionTokens)
 
 	logEntry := &AICallLog{
-		InteractionID:    result.InteractionID,
-		Model:            result.Model,
-		Endpoint:         "/v1/chat/completions",
-		StatusCode:       result.StatusCode,
-		PromptTokens:     result.PromptTokens,
-		CompletionTokens: result.CompletionTokens,
-		ReasoningTokens:  result.ReasoningTokens,
-		TotalTokens:      result.PromptTokens + result.CompletionTokens,
-		CostUSD:          cost,
-		LatencyMs:        result.LatencyMs,
-		Success:          result.Success,
-		ErrorMessage:     result.Error,
-		RequestSizeBytes: result.RequestBytes,
+		InteractionID:     result.InteractionID,
+		Model:             result.Model,
+		Endpoint:          "/v1/chat/completions",
+		StatusCode:        result.StatusCode,
+		PromptTokens:      result.PromptTokens,
+		CompletionTokens:  result.CompletionTokens,
+		ReasoningTokens:   result.ReasoningTokens,
+		TotalTokens:       result.PromptTokens + result.CompletionTokens,
+		CostUSD:           cost,
+		LatencyMs:         result.LatencyMs,
+		Success:           result.Success,
+		ErrorMessage:      result.Error,
+		RequestSizeBytes:  result.RequestBytes,
 		ResponseSizeBytes: result.ResponseBytes,
 	}
 

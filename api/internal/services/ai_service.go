@@ -367,7 +367,8 @@ type VideoScene struct {
 	Description string  `json:"description"`
 }
 
-// DetectScenes analyzes videos and detects scene boundaries
+// DetectScenes analyzes videos and detects real scene boundaries via ffmpeg.
+// Chapters are persisted to video_chapters by the VideoService.
 func (s *AIService) DetectScenes(videoIDs []int64) ([]SceneDetectionResult, error) {
 	log.Printf("Starting scene detection for %d videos", len(videoIDs))
 
@@ -376,57 +377,37 @@ func (s *AIService) DetectScenes(videoIDs []int64) ([]SceneDetectionResult, erro
 		return nil, fmt.Errorf("failed to get videos: %w", err)
 	}
 
+	videoSvc := NewVideoService(nil, nil, nil)
 	results := []SceneDetectionResult{}
 	for _, video := range videos {
-		// Simulate scene detection (in production, this would use FFmpeg or ML models)
-		scenes := s.analyzeVideoScenes(video)
+		chapters, derr := videoSvc.DetectScenesForVideo(video.ID)
+		if derr != nil {
+			log.Printf("[Scenes] video %d (%s) failed: %v", video.ID, video.Title, derr)
+			continue
+		}
 
-		result := SceneDetectionResult{
+		scenes := make([]VideoScene, 0, len(chapters))
+		for _, ch := range chapters {
+			scenes = append(scenes, VideoScene{
+				StartTime:   ch.StartSeconds,
+				EndTime:     ch.EndSeconds,
+				Duration:    ch.EndSeconds - ch.StartSeconds,
+				SceneType:   "scene",
+				Confidence:  ch.Confidence,
+				Description: ch.Label,
+			})
+		}
+
+		results = append(results, SceneDetectionResult{
 			VideoID:     video.ID,
 			VideoTitle:  video.Title,
 			Scenes:      scenes,
 			TotalScenes: len(scenes),
-		}
-		results = append(results, result)
+		})
 	}
 
 	log.Printf("Detected scenes in %d videos", len(results))
 	return results, nil
-}
-
-func (s *AIService) analyzeVideoScenes(video models.Video) []VideoScene {
-	// Simulated scene detection logic
-	// In production, this would analyze video frames, audio, and content changes
-	duration := 1800.0 // Default 30 minutes if not available
-
-	scenes := []VideoScene{
-		{
-			StartTime:   0,
-			EndTime:     30,
-			Duration:    30,
-			SceneType:   "intro",
-			Confidence:  0.85,
-			Description: "Opening/branding sequence",
-		},
-		{
-			StartTime:   30,
-			EndTime:     duration - 60,
-			Duration:    duration - 90,
-			SceneType:   "main",
-			Confidence:  0.95,
-			Description: "Main content",
-		},
-		{
-			StartTime:   duration - 60,
-			EndTime:     duration,
-			Duration:    60,
-			SceneType:   "outro",
-			Confidence:  0.80,
-			Description: "Ending/credits",
-		},
-	}
-
-	return scenes
 }
 
 // ================== Content Classification ==================

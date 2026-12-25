@@ -123,4 +123,12 @@ config.local.json
 docs/_build/
 site/
 
+# Extension build + signing artifacts (never commit signed .xpi or credentials)
 extension/web-ext-artifacts/
+*.xpi
+.amo-credentials.json
+extension/.amo-upload-uuid
+
+# Chat transcripts and scratch reasoning (never commit)
+docs/chats/
+reasoning.txt

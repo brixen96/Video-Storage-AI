@@ -19,7 +19,7 @@ class WebSocketService {
 		}
 
 		this.isConnecting = true
-		const apiOrigin = window.VSAI_API_URL || 'http://localhost:8080'
+		const apiOrigin = window.VSAI_API_URL || 'http://localhost:3001'
 		const wsUrl = apiOrigin.replace(/^http/, 'ws') + '/api/v1/ws'
 
 		try {

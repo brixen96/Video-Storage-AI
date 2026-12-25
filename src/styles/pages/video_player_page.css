@@ -20,6 +20,64 @@
 	max-height: 70vh;
 }
 
+/* Chapter strip — clickable scene segments under the player */
+.chapter-strip-wrap {
+	position: relative;
+	margin-top: 6px;
+}
+
+.chapter-strip {
+	display: flex;
+	gap: 2px;
+	height: 26px;
+	border-radius: 6px;
+	overflow: hidden;
+	background: rgba(255, 255, 255, 0.06);
+}
+
+.chapter-segment {
+	position: relative;
+	min-width: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(255, 255, 255, 0.1);
+	cursor: pointer;
+	transition: background 0.15s ease;
+	overflow: hidden;
+}
+
+.chapter-segment:hover {
+	background: rgba(13, 202, 240, 0.35);
+}
+
+.chapter-segment.active {
+	background: rgba(13, 202, 240, 0.55);
+}
+
+.chapter-label {
+	font-size: 0.62rem;
+	color: rgba(255, 255, 255, 0.75);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding: 0 4px;
+	pointer-events: none;
+}
+
+.chapter-tooltip {
+	position: absolute;
+	top: -26px;
+	left: 0;
+	background: rgba(0, 0, 0, 0.85);
+	color: #fff;
+	font-size: 0.7rem;
+	padding: 2px 8px;
+	border-radius: 4px;
+	pointer-events: none;
+	white-space: nowrap;
+}
+
 .scraped-video-embed {
 	width: 100%;
 	display: block;

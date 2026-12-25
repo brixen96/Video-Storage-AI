@@ -7,7 +7,7 @@
 > Impact: High, Effort: Low — These are easy wins that immediately improve code quality
 
 - [ ] Delete dead files (BrowserPage_BACKUP.vue, *.backup, nul)
-- [ ] Fix hardcoded localhost:8080 in videosAPI.getThumbnail
+- [ ] Fix hardcoded localhost:3001 in videosAPI.getThumbnail
 - [ ] Add CSS custom properties for the color palette (replace 20+ hardcoded hex values)
 - [ ] Extract Vuex deduplication pattern into a reusable helper
 - [ ] Remove debug console.log statements from production code

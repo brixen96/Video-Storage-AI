@@ -64,11 +64,11 @@ go build -o bin/video-storage-ai.exe cmd/server/main.go
 ./bin/video-storage-ai.exe
 ```
 
-The API will start on `http://localhost:8080`
+The API will start on `http://localhost:3001`
 
 ### Health Check
 
-Visit `http://localhost:8080/health` to verify the server is running.
+Visit `http://localhost:3001/health` to verify the server is running.
 
 ## 📁 Project Structure
 
@@ -137,7 +137,7 @@ All configuration is managed through environment variables in `.env`:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SERVER_PORT` | API server port | `8080` |
+| `SERVER_PORT` | API server port | `3001` |
 | `SERVER_HOST` | API server host | `localhost` |
 | `SERVER_MODE` | Gin mode (debug/release) | `debug` |
 | `DATABASE_PATH` | SQLite database path | `./data/video_storage.db` |
@@ -245,7 +245,7 @@ See [go.mod](go.mod) for full dependency list.
 
 ### Port Already in Use
 
-If port 8080 is in use, change `SERVER_PORT` in `.env`:
+If port 3001 is in use, change `SERVER_PORT` in `.env`:
 ```
 SERVER_PORT=8081
 ```

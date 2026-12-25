@@ -54,6 +54,46 @@
 					<template v-else>{{ msg.content }}</template>
 				</div>
 
+				<!-- Assistant message toolbar: copy, char count, mark-used -->
+				<div v-if="msg.role === 'assistant' && msg.content && !msg.streaming" class="mini-msg-tools">
+					<button class="mini-tool-btn" :class="{ copied: copiedKey === 'msg' + i }" title="Copy this response" @click="copyText('msg' + i, msg.content)">
+						<font-awesome-icon :icon="['fas', copiedKey === 'msg' + i ? 'check' : 'copy']" />
+						{{ copiedKey === 'msg' + i ? 'copied' : 'copy' }}
+					</button>
+					<span class="mini-char-count" :class="charCountClass(msg.content)" :title="`${msg.content.length} characters — in-game limit is 2048`">
+						{{ msg.content.length }} chars
+					</span>
+					<button
+						v-if="msg.id"
+						class="mini-tool-btn used-btn"
+						:class="{ on: msg.used }"
+						:title="msg.used ? 'Marked as used in-game — click to unmark' : 'Mark this draft as the one you used in-game'"
+						@click="toggleUsed(msg)"
+					>
+						<font-awesome-icon :icon="['fas', msg.used ? 'check-circle' : 'circle']" />
+						{{ msg.used ? 'used' : 'mark used' }}
+					</button>
+				</div>
+
+				<!-- Draft variants: split the response into copyable option cards -->
+				<div v-if="msg.role === 'assistant' && msg.content && !msg.streaming && draftVariants(msg).length > 1" class="mini-variants">
+					<div class="mini-variants-label">
+						<font-awesome-icon :icon="['fas', 'layer-group']" class="me-1" />
+						{{ draftVariants(msg).length }} draft options — copy the one you want
+					</div>
+					<div v-for="(v, vi) in draftVariants(msg)" :key="vi" class="mini-variant-card">
+						<div class="mini-variant-head">
+							<span class="mini-variant-id">Option {{ vi + 1 }}</span>
+							<span class="mini-char-count" :class="charCountClass(v)">{{ v.length }} chars</span>
+							<button class="mini-tool-btn" :class="{ copied: copiedKey === 'v' + i + '_' + vi }" @click="copyText('v' + i + '_' + vi, v)">
+								<font-awesome-icon :icon="['fas', copiedKey === 'v' + i + '_' + vi ? 'check' : 'copy']" />
+								{{ copiedKey === 'v' + i + '_' + vi ? 'copied' : 'copy' }}
+							</button>
+						</div>
+						<div class="mini-variant-text">{{ v }}</div>
+					</div>
+				</div>
+
 				<!-- Storyboard: 🎬 button per response + generated shot cards (ComfyUI/Voxta prompts) -->
 				<div v-if="msg.role === 'assistant' && msg.content && !msg.streaming" class="mini-storyboard-zone">
 					<button
@@ -227,16 +267,22 @@ const pushMessage = (msg) => {
 const { isStreaming, streamMessage, stopStreaming } = useChatStreaming()
 
 // Load the persisted RP thread from the backend on mount.
+const safeParseJSON = (raw) => {
+	try { return JSON.parse(raw) } catch { return undefined }
+}
 const loadRpHistory = async () => {
 	try {
 		const res = await aiAPI.getRpHistory(100)
 		if (res?.data?.length) {
 			rpHistory.value = res.data.map((m) => ({
+				id: m.id,
 				role: m.role,
 				content: m.content,
 				timestamp: new Date(m.created_at),
 				source: m.role !== 'user' ? m.source : undefined,
 				toolSteps: m.tool_steps ? JSON.parse(m.tool_steps) : undefined,
+				storyboard: m.storyboard ? safeParseJSON(m.storyboard) : undefined,
+				used: !!m.used,
 			}))
 		}
 	} catch { /* backend down / no history yet — start empty */ }
@@ -280,8 +326,8 @@ const toggleAddOn = (id) => {
 }
 
 // ── Focus chips: elements the Companion weaves into generated drafts ──
-// Multi-select, persisted. Interpretation is scene-driven (the FOCUS line in
-// buildContextBlock explains how to use each naturally). Custom chips editable.
+// Multi-select, persisted PER NPC (each relationship has its own set) with a
+// global fallback for when no NPC is selected. Custom chips editable.
 const DEFAULT_FOCUS = ['Tits', 'High Heels', 'Eyes', 'Legs', 'Lips']
 const loadJSON = (key, fallback) => {
 	try {
@@ -289,10 +335,28 @@ const loadJSON = (key, fallback) => {
 		return Array.isArray(v) ? v : fallback
 	} catch { return fallback }
 }
-const focusChips = ref(loadJSON('rp_focus_chips', DEFAULT_FOCUS))
-const focusActive = ref(loadJSON('rp_focus_active', []))
-watch(focusChips, (v) => localStorage.setItem('rp_focus_chips', JSON.stringify(v)), { deep: true })
-watch(focusActive, (v) => localStorage.setItem('rp_focus_active', JSON.stringify(v)), { deep: true })
+
+// Per-NPC storage keys — scoped by NPC string_id (stable across campaigns)
+// falling back to file_path, then a global key when no NPC is open.
+const focusScopeKey = computed(() => {
+	const npc = props.contextNpc
+	if (!npc) return 'global'
+	return npc.string_id || npc.file_path || 'global'
+})
+const chipsKey = computed(() => `rp_focus_chips:${focusScopeKey.value}`)
+const activeKey = computed(() => `rp_focus_active:${focusScopeKey.value}`)
+
+const focusChips = ref(loadJSON(chipsKey.value, DEFAULT_FOCUS))
+const focusActive = ref(loadJSON(activeKey.value, []))
+
+// Reload the chip set whenever the NPC changes (per-NPC focus sets).
+watch(focusScopeKey, (key) => {
+	focusChips.value = loadJSON(`rp_focus_chips:${key}`, DEFAULT_FOCUS)
+	focusActive.value = loadJSON(`rp_focus_active:${key}`, [])
+})
+
+watch(focusChips, (v) => localStorage.setItem(chipsKey.value, JSON.stringify(v)), { deep: true })
+watch(focusActive, (v) => localStorage.setItem(activeKey.value, JSON.stringify(v)), { deep: true })
 const toggleFocus = (chip) => {
 	focusActive.value = focusActive.value.includes(chip)
 		? focusActive.value.filter((x) => x !== chip)
@@ -632,6 +696,70 @@ const copyText = async (key, text) => {
 	} catch { /* clipboard denied — text stays selectable manually */ }
 }
 
+// ── Character counter (2048 = the in-game text input limit) ──
+const charCountClass = (text) => {
+	const n = (text || '').length
+	if (n > MAX_RESPONSE_LENGTH) return 'over'
+	if (n >= 1600) return 'good'
+	return 'short'
+}
+
+// ── Draft variants: split a response into copyable option cards ──
+// The companion is asked for "3 distinct response options"; it formats them
+// with markdown headings, bold labels, or numbered lines. We detect those
+// boundaries and render each option as its own card with a copy button.
+// Guard against false positives: a plain numbered list inside one draft must
+// NOT be split, so numbered-only splits require substantial chunks.
+const draftVariants = (msg) => {
+	const text = msg?.content || ''
+	if (!text) return []
+	const lines = text.split('\n')
+
+	const explicit = [] // "## Option 1", "**Draft 2:**", "Option A —"
+	const numbered = [] // "1. ...", "2) ..."
+	for (let i = 0; i < lines.length; i++) {
+		const l = lines[i].trim()
+		if (/^(#{1,4}\s*)?(\*\*)?(option|draft|version|choice)\s*[0-9a-c]\b/i.test(l)) {
+			explicit.push(i)
+		} else if (/^[0-9]{1,2}[.)]\s+\S/.test(l)) {
+			numbered.push(i)
+		}
+	}
+
+	// Prefer explicit option markers. Fall back to numbered lines only when
+	// there are 2-5 of them (a real option list, not a long enumerated draft).
+	let starts = explicit
+	if (starts.length < 2) {
+		starts = numbered.length >= 2 && numbered.length <= 5 ? numbered : []
+	}
+	if (starts.length < 2) return []
+
+	const chunks = []
+	for (let k = 0; k < starts.length; k++) {
+		const from = starts[k]
+		const to = k + 1 < starts.length ? starts[k + 1] : lines.length
+		const body = lines.slice(from, to).join('\n').trim()
+		if (body) chunks.push(body)
+	}
+	// Every chunk must carry real content — otherwise it's a false split.
+	if (chunks.length < 2 || chunks.some((c) => c.length < 40)) return []
+	return chunks
+}
+
+// ── Mark a draft as used in-game (feedback loop) ──
+const toggleUsed = async (msg) => {
+	if (!msg?.id) return
+	const next = !msg.used
+	try {
+		await aiAPI.markMessageUsed(msg.id, next, 'rp')
+		// Only one draft is "used" at a time — clear the others locally.
+		if (next) rpHistory.value.forEach((m) => { if (m !== msg) m.used = false })
+		msg.used = next
+	} catch (e) {
+		console.error('Failed to mark message used:', e)
+	}
+}
+
 const copyStoryboardAll = (sb) => {
 	const parts = []
 	if (sb.character_sheet) parts.push('CHARACTER SHEET:\n' + sb.character_sheet)
@@ -646,8 +774,11 @@ const generateStoryboardFor = async (msg) => {
 	msg.storyboardError = ''
 	try {
 		const res = await aiAPI.generateStoryboard({ scene: msg.content, focus: focusActive.value, shots: 0 })
-		if (res?.data?.shots?.length) msg.storyboard = res.data
-		else msg.storyboardError = 'No shots returned — try again'
+		if (res?.data?.shots?.length) {
+			msg.storyboard = res.data
+			// Persist so the storyboard survives a reload
+			aiAPI.saveStoryboard(res.data, 'rp').catch(() => {})
+		} else msg.storyboardError = 'No shots returned — try again'
 	} catch (e) {
 		msg.storyboardError = 'Storyboard failed: ' + (e?.message || 'unknown error')
 	} finally {
@@ -910,6 +1041,112 @@ const onNpcResponded = async () => {
 	border-radius: 10px;
 	border-top-left-radius: 3px;
 	padding: 0.45rem 0.7rem;
+}
+
+/* Assistant message toolbar: copy / char count / mark-used */
+.mini-msg-tools {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	margin-top: 0.3rem;
+	flex-wrap: wrap;
+}
+
+.mini-tool-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	color: rgba(255, 255, 255, 0.6);
+	font-size: 0.66rem;
+	padding: 0.12rem 0.45rem;
+	border-radius: 6px;
+	cursor: pointer;
+	transition: all 0.15s ease;
+}
+
+.mini-tool-btn:hover {
+	background: rgba(0, 217, 255, 0.12);
+	border-color: rgba(0, 217, 255, 0.35);
+	color: #00d9ff;
+}
+
+.mini-tool-btn.copied {
+	background: rgba(25, 135, 84, 0.2);
+	border-color: rgba(25, 135, 84, 0.5);
+	color: #75c98a;
+}
+
+.mini-tool-btn.used-btn.on {
+	background: rgba(25, 135, 84, 0.2);
+	border-color: rgba(25, 135, 84, 0.5);
+	color: #75c98a;
+}
+
+.mini-char-count {
+	font-size: 0.64rem;
+	font-variant-numeric: tabular-nums;
+	padding: 0.1rem 0.4rem;
+	border-radius: 5px;
+	background: rgba(255, 255, 255, 0.05);
+	color: rgba(255, 255, 255, 0.45);
+}
+
+.mini-char-count.short {
+	color: #ffc107;
+}
+
+.mini-char-count.good {
+	color: #75c98a;
+}
+
+.mini-char-count.over {
+	color: #f5576c;
+	background: rgba(245, 87, 108, 0.15);
+	font-weight: 700;
+}
+
+/* Draft variant cards */
+.mini-variants {
+	margin-top: 0.45rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+}
+
+.mini-variants-label {
+	font-size: 0.66rem;
+	color: rgba(0, 217, 255, 0.8);
+	font-weight: 600;
+}
+
+.mini-variant-card {
+	background: rgba(0, 217, 255, 0.04);
+	border: 1px solid rgba(0, 217, 255, 0.18);
+	border-radius: 8px;
+	padding: 0.4rem 0.55rem;
+}
+
+.mini-variant-head {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	margin-bottom: 0.25rem;
+}
+
+.mini-variant-id {
+	font-size: 0.66rem;
+	font-weight: 700;
+	color: #00d9ff;
+}
+
+.mini-variant-text {
+	font-size: 0.76rem;
+	line-height: 1.45;
+	color: rgba(255, 255, 255, 0.82);
+	white-space: pre-wrap;
+	word-break: break-word;
 }
 
 .mini-chat-input {

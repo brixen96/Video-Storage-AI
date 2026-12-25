@@ -1269,7 +1269,9 @@ func (s *AICompanionService) GetChatHistoryScoped(limit int, scope string) ([]ma
 		scope = "main"
 	}
 	rows, err := s.db.Query(
-		`SELECT id, role, content, COALESCE(source, ''), COALESCE(tool_steps, ''), created_at FROM ai_chat_messages
+		`SELECT id, role, content, COALESCE(source, ''), COALESCE(tool_steps, ''),
+		        COALESCE(storyboard, ''), COALESCE(used, 0), created_at
+		 FROM ai_chat_messages
 		 WHERE scope = ? ORDER BY created_at DESC LIMIT ?`, scope, limit)
 	if err != nil {
 		return nil, err
@@ -1278,14 +1280,18 @@ func (s *AICompanionService) GetChatHistoryScoped(limit int, scope string) ([]ma
 	var results []map[string]interface{}
 	for rows.Next() {
 		var id int64
-		var role, content, source, toolSteps, createdAt string
-		if rows.Scan(&id, &role, &content, &source, &toolSteps, &createdAt) == nil {
+		var role, content, source, toolSteps, storyboard, createdAt string
+		var used bool
+		if rows.Scan(&id, &role, &content, &source, &toolSteps, &storyboard, &used, &createdAt) == nil {
 			msg := map[string]interface{}{
 				"id": id, "role": role, "content": content,
-				"source": source, "created_at": createdAt,
+				"source": source, "created_at": createdAt, "used": used,
 			}
 			if toolSteps != "" {
 				msg["tool_steps"] = toolSteps
+			}
+			if storyboard != "" {
+				msg["storyboard"] = storyboard
 			}
 			results = append(results, msg)
 		}
@@ -1295,6 +1301,38 @@ func (s *AICompanionService) GetChatHistoryScoped(limit int, scope string) ([]ma
 		results[i], results[j] = results[j], results[i]
 	}
 	return results, nil
+}
+
+// AttachStoryboardToMessage stores a generated storyboard JSON on the most
+// recent assistant message in a scope, so it survives a page reload.
+func (s *AICompanionService) AttachStoryboardToMessage(scope, storyboardJSON string) error {
+	if scope == "" {
+		scope = "main"
+	}
+	_, err := s.db.Exec(`
+		UPDATE ai_chat_messages SET storyboard = ?
+		WHERE id = (
+			SELECT id FROM ai_chat_messages
+			WHERE scope = ? AND role = 'assistant'
+			ORDER BY created_at DESC, id DESC LIMIT 1
+		)`, storyboardJSON, scope)
+	return err
+}
+
+// MarkMessageUsed flags a message as the draft Brix actually used in-game.
+// Only one message per scope is marked used at a time — marking a new one
+// clears the previous flag so the feedback signal stays unambiguous.
+func (s *AICompanionService) MarkMessageUsed(id int64, scope string, used bool) error {
+	if scope == "" {
+		scope = "main"
+	}
+	if used {
+		if _, err := s.db.Exec(`UPDATE ai_chat_messages SET used = 0 WHERE scope = ?`, scope); err != nil {
+			return err
+		}
+	}
+	_, err := s.db.Exec(`UPDATE ai_chat_messages SET used = ? WHERE id = ?`, used, id)
+	return err
 }
 
 // ClearChatHistory deletes all persisted main-chat messages (leaves RP intact)

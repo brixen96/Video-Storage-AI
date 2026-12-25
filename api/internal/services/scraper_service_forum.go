@@ -66,72 +66,27 @@ func (s *ScraperService) ScrapeForumCategory(forumURL string, activityID ...int)
 		log.Printf("Scraping forum page %d: %s", currentPage, pageURL)
 
 		// Retry logic for server errors (500, 502, 503) and rate limiting
-		var resp *http.Response
 		var doc *goquery.Document
 		var err error
-		var req *http.Request
 		maxRetries := 3
 		retryDelay := 10 * time.Second
 
 		for attempt := 0; attempt <= maxRetries; attempt++ {
-			// Create request
-			req, err = http.NewRequest("GET", pageURL, nil)
-			if err != nil {
-				return allThreads, fmt.Errorf("failed to create request: %w", err)
-			}
-
-			// Add session cookie if available
-			if s.sessionCookie != "" {
-				req.Header.Set("Cookie", s.sessionCookie)
-			}
-
-			req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-
-			// Fetch the page
-			resp, err = s.httpClient.Do(req)
-			if err != nil {
-				if attempt < maxRetries {
+			// fetchPageHTML prefers the browser bridge (the only path that gets
+			// past DDoS-Guard) and falls back to direct HTTP.
+			html, _, status, ferr := s.fetchPageHTML(pageURL)
+			if ferr != nil {
+				if (status >= 500 && status < 600 || status == http.StatusTooManyRequests) && attempt < maxRetries {
 					waitTime := retryDelay * time.Duration(attempt+1)
-					log.Printf("Request error on forum page %d. Waiting %v before retry %d/%d", currentPage, waitTime, attempt+1, maxRetries)
+					log.Printf("Forum page %d error (%d). Waiting %v before retry %d/%d", currentPage, status, waitTime, attempt+1, maxRetries)
 					time.Sleep(waitTime)
 					continue
 				}
-				return allThreads, fmt.Errorf("failed to fetch forum page after %d retries: %w", maxRetries, err)
-			}
-
-			// Handle server errors with retry
-			if resp.StatusCode >= 500 && resp.StatusCode < 600 {
-				resp.Body.Close()
-				if attempt < maxRetries {
-					waitTime := retryDelay * time.Duration(attempt+1)
-					log.Printf("Server error (%d) on forum page %d. Waiting %v before retry %d/%d", resp.StatusCode, currentPage, waitTime, attempt+1, maxRetries)
-					time.Sleep(waitTime)
-					continue
-				}
-				return allThreads, fmt.Errorf("server error after %d retries on forum page %d: %d", maxRetries, currentPage, resp.StatusCode)
-			}
-
-			// Handle rate limiting with retry
-			if resp.StatusCode == http.StatusTooManyRequests {
-				resp.Body.Close()
-				if attempt < maxRetries {
-					waitTime := retryDelay * time.Duration(attempt+1)
-					log.Printf("Rate limited (429) on forum page %d. Waiting %v before retry %d/%d", currentPage, waitTime, attempt+1, maxRetries)
-					time.Sleep(waitTime)
-					continue
-				}
-				return allThreads, fmt.Errorf("rate limited after %d retries on forum page %d (429)", maxRetries, currentPage)
-			}
-
-			// Check for other non-OK status codes
-			if resp.StatusCode != http.StatusOK {
-				resp.Body.Close()
-				return allThreads, fmt.Errorf("unexpected status code on forum page %d: %d", currentPage, resp.StatusCode)
+				return allThreads, fmt.Errorf("failed to fetch forum page %d: %w", currentPage, ferr)
 			}
 
 			// Parse HTML
-			doc, err = goquery.NewDocumentFromReader(resp.Body)
-			resp.Body.Close()
+			doc, err = goquery.NewDocumentFromReader(strings.NewReader(html))
 			if err != nil {
 				if attempt < maxRetries {
 					waitTime := retryDelay * time.Duration(attempt+1)

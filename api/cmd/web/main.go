@@ -38,13 +38,16 @@ func (p *webProgram) Stop(s service.Service) error {
 
 func (p *webProgram) run() {
 	// Load config — sets up AppData dir and reads config.json
-	if _, err := config.Load(); err != nil {
+	cfg, err := config.Load()
+	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
-	userCfg := config.GetUserConfig()
-	apiURL := fmt.Sprintf("http://localhost:%s", userCfg.ServerPort)
-	webPort := userCfg.WebPort
+	// Use the resolved server port (env var > config.json > default) so the
+	// injected API URL always matches the port the API actually binds to.
+	// Reading userCfg.ServerPort directly would ignore SERVER_PORT from .env.
+	apiURL := fmt.Sprintf("http://localhost:%s", cfg.Server.Port)
+	webPort := config.GetUserConfig().WebPort
 
 	// If ldflags didn't inject a version, try reading the VERSION file next to the binary
 	if config.Version == "dev" || config.Version == "" {

@@ -63,7 +63,42 @@
 		</div>
 
 		<!-- Video Shelves -->
-		<div v-if="recentVideos.length > 0 || mostWatched.length > 0" class="video-shelves">
+		<div v-if="continueWatching.length > 0 || recentVideos.length > 0 || mostWatched.length > 0" class="video-shelves">
+			<!-- Continue Watching -->
+			<div v-if="continueWatching.length > 0" class="video-shelf">
+				<div class="shelf-header">
+					<span class="shelf-title">
+						<font-awesome-icon :icon="['fas', 'play-circle']" class="me-2" />
+						Continue Watching
+					</span>
+				</div>
+				<div class="shelf-track">
+					<div
+						v-for="item in continueWatching"
+						:key="item.video_id"
+						class="shelf-card"
+						@click="openContinueWatching(item)"
+					>
+						<div class="shelf-thumb">
+							<img v-if="item.thumbnail_path" :src="getContinueThumb(item)" loading="lazy" />
+							<div v-else class="shelf-thumb-placeholder">
+								<font-awesome-icon :icon="['fas', 'video']" />
+							</div>
+							<div v-if="item.duration" class="shelf-duration">{{ formatDuration(item.duration) }}</div>
+							<div class="shelf-progress-bar">
+								<div class="shelf-progress-fill" :style="{ width: item.percent + '%' }"></div>
+							</div>
+						</div>
+						<div class="shelf-info">
+							<div class="shelf-video-title" :title="item.title">{{ item.title }}</div>
+							<div class="shelf-performer">
+								{{ formatDuration(item.position_seconds) }} / {{ formatDuration(item.duration) }}
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
 			<!-- Recently Added -->
 			<div v-if="recentVideos.length > 0" class="video-shelf">
 				<div class="shelf-header">
@@ -209,6 +244,7 @@ export default {
 			},
 			recentVideos: [],
 			mostWatched: [],
+			continueWatching: [],
 			feedItems: [],
 			feedOffset: 0,
 			feedLimit: 20,
@@ -391,9 +427,10 @@ export default {
 		},
 		async loadVideoShelves() {
 			try {
-				const [recentRes, watchedRes] = await Promise.allSettled([
+				const [recentRes, watchedRes, continueRes] = await Promise.allSettled([
 					videosAPI.getAll({ sort_by: 'created_at', sort_order: 'desc', limit: 10, page: 1 }),
 					videosAPI.getAll({ sort_by: 'play_count', sort_order: 'desc', limit: 10, page: 1 }),
+					videosAPI.getContinueWatching(10),
 				])
 				if (recentRes.status === 'fulfilled') {
 					const raw = recentRes.value
@@ -405,7 +442,20 @@ export default {
 					// Only show most-watched shelf if there are actually watched videos
 					this.mostWatched = videos.filter(v => v.play_count > 0).slice(0, 10)
 				}
+				if (continueRes.status === 'fulfilled') {
+					const raw = continueRes.value
+					this.continueWatching = (Array.isArray(raw) ? raw : raw?.data ?? []).slice(0, 10)
+				}
 			} catch (error) { console.error('Failed to load video shelves:', error) }
+		},
+		getContinueThumb(item) {
+			if (!item.thumbnail_path) return ''
+			if (item.thumbnail_path.startsWith('http')) return item.thumbnail_path
+			return getAssetURL(item.thumbnail_path)
+		},
+		openContinueWatching(item) {
+			const route = this.$router.resolve(`/watch/${item.video_id}`)
+			window.open(route.href, '_blank')
 		},
 		getShelfThumb(video) {
 			if (!video.thumbnail_path) return ''

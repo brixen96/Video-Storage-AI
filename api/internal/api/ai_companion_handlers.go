@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -231,6 +232,58 @@ func clearChatHistory(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "Chat history cleared"})
+}
+
+// attachStoryboardHandler persists a generated storyboard onto the latest
+// assistant message in a scope so it survives a reload.
+func attachStoryboardHandler(c *gin.Context) {
+	if aiCompanionService == nil {
+		c.JSON(http.StatusServiceUnavailable, models.ErrorResponseMsg("AI Companion not initialized", ""))
+		return
+	}
+	var body struct {
+		Scope      string          `json:"scope"`
+		Storyboard json.RawMessage `json:"storyboard"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponseMsg("Invalid request", err.Error()))
+		return
+	}
+	if len(body.Storyboard) == 0 {
+		c.JSON(http.StatusBadRequest, models.ErrorResponseMsg("Invalid request", "storyboard is required"))
+		return
+	}
+	if err := aiCompanionService.AttachStoryboardToMessage(body.Scope, string(body.Storyboard)); err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponseMsg("Failed to save storyboard", err.Error()))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// markMessageUsedHandler flags a message as the draft actually used in-game.
+func markMessageUsedHandler(c *gin.Context) {
+	if aiCompanionService == nil {
+		c.JSON(http.StatusServiceUnavailable, models.ErrorResponseMsg("AI Companion not initialized", ""))
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponseMsg("Invalid request", "invalid message id"))
+		return
+	}
+	var body struct {
+		Scope string `json:"scope"`
+		Used  bool   `json:"used"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponseMsg("Invalid request", err.Error()))
+		return
+	}
+	if err := aiCompanionService.MarkMessageUsed(id, body.Scope, body.Used); err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponseMsg("Failed to mark message", err.Error()))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "id": id, "used": body.Used})
 }
 
 // resetChat resets the companion to defaults: clears chat messages and

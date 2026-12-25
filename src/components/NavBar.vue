@@ -82,6 +82,12 @@
 						</router-link>
 					</li>
 					<li class="nav-item">
+						<router-link to="/visual-tags" class="nav-link" active-class="active">
+							<font-awesome-icon :icon="['fas', 'eye']" class="me-1" />
+							Visual Tags
+						</router-link>
+					</li>
+					<li class="nav-item">
 						<router-link to="/activity" class="nav-link" active-class="active">
 							<font-awesome-icon :icon="['fas', 'chart-line']" class="me-1" />
 							Activity

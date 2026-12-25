@@ -14,7 +14,7 @@
 -   **Frontend**: Vue 3 (Options API views, Composition API components), Bootstrap 5, FontAwesome 7, Axios
 -   **Backend**: Go + Gin, SQLite (WAL mode), WebSocket (gorilla/websocket)
 -   **Build**: `npm run build` (frontend), `go build ./...` (backend)
--   **Dev Server**: Frontend :8081, Backend :8080
+-   **Dev Server**: Frontend :8081, Backend :3001
 
 ### Critical Rules (from CLAUDE.md)
 

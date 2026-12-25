@@ -1,8 +1,8 @@
 import axios from 'axios'
 
 // Resolve the API base URL. In production the web server injects window.VSAI_API_URL
-// into index.html before the bundle loads. In development it falls back to localhost:8080.
-export const API_ORIGIN = window.VSAI_API_URL || 'http://localhost:8080'
+// into index.html before the bundle loads. In development it falls back to localhost:3001.
+export const API_ORIGIN = window.VSAI_API_URL || 'http://localhost:3001'
 
 // Helper to build full API URLs (use for non-axios requests like fetch or <img src>)
 export const getApiBase = () => API_ORIGIN
@@ -112,6 +112,34 @@ export const videosAPI = {
 	}),
 	markWatched: (id, watched) => api.patch(`/videos/${id}/watched`, { watched }),
 	setRating: (id, rating) => api.patch(`/videos/${id}/rating`, { rating }),
+	// Watch progress / resume playback
+	saveProgress: (id, positionSeconds, durationSeconds) =>
+		api.post(`/videos/${id}/progress`, { position_seconds: positionSeconds, duration_seconds: durationSeconds }),
+	getProgress: (id) => api.get(`/videos/${id}/progress`),
+	clearProgress: (id) => api.delete(`/videos/${id}/progress`),
+	recordPlayed: (id) => api.post(`/videos/${id}/played`),
+	getContinueWatching: (limit = 20) => api.get('/videos/continue-watching', { params: { limit } }),
+	// Scene chapters + trickplay sprite sheets
+	getChapters: (id) => api.get(`/videos/${id}/chapters`),
+	detectChapters: (id) => api.post(`/videos/${id}/chapters`),
+	generateTrickplay: (id) => api.post(`/videos/${id}/trickplay`),
+	// Frame-scan (vision) analysis — results land in the review queue, never auto-applied
+	analyzeVisually: (id) => api.post(`/videos/${id}/visual-analyze`, {}, { timeout: 180000 }),
+	getVisualAnalysis: (id) => api.get(`/videos/${id}/visual-analysis`),
+	bulkVisualAnalyze: (payload) => api.post('/videos/visual-analyze', payload, { timeout: 600000 }),
+}
+
+export const visualTagsAPI = {
+	getSuggestions: (params = {}) => api.get('/visual-tags/suggestions', { params }),
+	review: (ids, approve) => api.post('/visual-tags/review', { ids, approve }),
+	getTagSummary: () => api.get('/visual-tags/tag-summary'),
+	reviewByTag: (tagName, approve, minConfidence = 0) =>
+		api.post('/visual-tags/review-by-tag', { tag_name: tagName, approve, min_confidence: minConfidence }),
+	getStats: () => api.get('/visual-tags/stats'),
+	// Background scan — start returns immediately, poll status for progress
+	startScan: (payload = {}) => api.post('/visual-tags/scan/start', payload),
+	getScanStatus: () => api.get('/visual-tags/scan/status'),
+	stopScan: () => api.post('/visual-tags/scan/stop'),
 }
 
 export const studiosAPI = {
@@ -249,6 +277,10 @@ export const aiAPI = {
 	// Bannerlord RP thread — separate memory from the main companion chat
 	getRpHistory: (limit = 100) => api.get('/ai/chat/history', { params: { limit, scope: 'rp' } }),
 	clearRpHistory: () => api.delete('/ai/chat/history', { params: { scope: 'rp' } }),
+	// Persist a storyboard onto the latest assistant message (survives reload)
+	saveStoryboard: (storyboard, scope = 'rp') => api.post('/ai/chat/storyboard', { storyboard, scope }),
+	// Mark a draft as the one actually used in-game (feedback loop)
+	markMessageUsed: (id, used, scope = 'rp') => api.patch(`/ai/chat/messages/${id}/used`, { used, scope }),
 
 	// Companion Supervisor
 	trackActions: (actions) => api.post('/ai/companion/actions', { actions }),
@@ -453,118 +485,118 @@ export const jdownloaderAPI = {
 // Scraper API — covers all endpoints used by ScraperPage.vue
 export const scrapersAPI = {
 	// ── General ──────────────────────────────────────────────────────────────
-	getStats:           ()       => api.get('/scraper/stats'),
-	getSession:         ()       => api.get('/scraper/session'),
-	setSession:         (data)   => api.post('/scraper/session', data),
-	openLoginHelper:    (site)   => api.post('/system/open-login-helper', { site }),
-	openURL:            (url)    => api.post('/system/open-url', { url }),
-	scrapeForumAll:     (data)   => api.post('/scraper/forum/scrape-all', data),
-	autoLinkPerformers: ()       => api.post('/scraper/performers/auto-link'),
-	checkLinkStatuses:  ()       => api.post('/scraper/links/check-status'),
+	getStats: () => api.get('/scraper/stats'),
+	getSession: () => api.get('/scraper/session'),
+	setSession: (data) => api.post('/scraper/session', data),
+	openLoginHelper: (site) => api.post('/system/open-login-helper', { site }),
+	openURL: (url) => api.post('/system/open-url', { url }),
+	scrapeForumAll: (data) => api.post('/scraper/forum/scrape-all', data),
+	autoLinkPerformers: () => api.post('/scraper/performers/auto-link'),
+	checkLinkStatuses: () => api.post('/scraper/links/check-status'),
 
 	// ── Scraped videos (generic) ───────────────────────────────────────────
-	getVideos:       (params)   => api.get('/scraper/videos', { params }),
-	clearAllVideos:  ()         => api.delete('/scraper/videos'),
-	clearSiteVideos: (site)     => api.delete(`/scraper/videos/site/${site}`),
-	bulkDelete:      (ids)      => api.post('/scraper/videos/bulk-delete', { ids }),
-	scrapeVideoUrl:   (data)     => api.post('/scraper/video', data),
-	testScrapePage:   (url)      => api.get('/scraper/video/test', { params: { url } }),
-	extractVideoUrl:       (url) => api.get('/scraper/extract-video-url', { params: { url } }),
-	markVideoDownloaded:   (id)  => api.post(`/scraper/videos/${id}/mark-downloaded`),
-	unmarkVideoDownloaded: (id)  => api.delete(`/scraper/videos/${id}/mark-downloaded`),
+	getVideos: (params) => api.get('/scraper/videos', { params }),
+	clearAllVideos: () => api.delete('/scraper/videos'),
+	clearSiteVideos: (site) => api.delete(`/scraper/videos/site/${site}`),
+	bulkDelete: (ids) => api.post('/scraper/videos/bulk-delete', { ids }),
+	scrapeVideoUrl: (data) => api.post('/scraper/video', data),
+	testScrapePage: (url) => api.get('/scraper/video/test', { params: { url } }),
+	extractVideoUrl: (url) => api.get('/scraper/extract-video-url', { params: { url } }),
+	markVideoDownloaded: (id) => api.post(`/scraper/videos/${id}/mark-downloaded`),
+	unmarkVideoDownloaded: (id) => api.delete(`/scraper/videos/${id}/mark-downloaded`),
 
 	// ── Threads ───────────────────────────────────────────────────────────
-	getThreads:         (params) => api.get('/scraper/threads', { params }),
-	startScrape:        (data)   => api.post('/scraper/threads/scrape', data),
-	deleteThreads:      (data)   => api.delete('/scraper/threads', { data }),
-	deleteAllThreads:   ()       => api.delete('/scraper/threads/all'),
-	rescrapeThread:     (id)     => api.post(`/scraper/threads/${id}/rescrape`),
-	watchThread:        (id)     => api.post(`/scraper/threads/${id}/watch`),
-	verifyThreadLinks:  (id)     => api.post(`/scraper/threads/${id}/verify-links`),
-	getThreadLinkStats: (id)     => api.get(`/scraper/threads/${id}/link-stats`),
+	getThreads: (params) => api.get('/scraper/threads', { params }),
+	startScrape: (data) => api.post('/scraper/threads/scrape', data),
+	deleteThreads: (data) => api.delete('/scraper/threads', { data }),
+	deleteAllThreads: () => api.delete('/scraper/threads/all'),
+	rescrapeThread: (id) => api.post(`/scraper/threads/${id}/rescrape`),
+	watchThread: (id) => api.post(`/scraper/threads/${id}/watch`),
+	verifyThreadLinks: (id) => api.post(`/scraper/threads/${id}/verify-links`),
+	getThreadLinkStats: (id) => api.get(`/scraper/threads/${id}/link-stats`),
 
 	// ── Tabs & Jobs ───────────────────────────────────────────────────────
-	getTabs:    ()       => api.get('/scraper/tabs'),
-	deleteTab:  (id)     => api.delete(`/scraper/tabs/${id}`),
-	startJob:   (data)   => api.post('/scraper/jobs/start', data),
-	getJobs:    (tabId)  => api.get('/scraper/jobs', { params: { tabId } }),
-	getJob:     (id)     => api.get(`/scraper/jobs/${id}`),
-	cancelJob:  (id)     => api.post(`/scraper/jobs/${id}/cancel`),
+	getTabs: () => api.get('/scraper/tabs'),
+	deleteTab: (id) => api.delete(`/scraper/tabs/${id}`),
+	startJob: (data) => api.post('/scraper/jobs/start', data),
+	getJobs: (tabId) => api.get('/scraper/jobs', { params: { tabId } }),
+	getJob: (id) => api.get(`/scraper/jobs/${id}`),
+	cancelJob: (id) => api.post(`/scraper/jobs/${id}/cancel`),
 
 	// ── PornHub ───────────────────────────────────────────────────────────
 	pornhub: {
-		getStats:    ()       => api.get('/scraper/pornhub/stats'),
-		getKeywords: ()       => api.get('/scraper/pornhub/keywords'),
-		getVideos:   (params) => api.get('/scraper/pornhub/videos', { params }),
-		scrape:      (data)   => api.post('/scraper/pornhub/scrape', data),
-		clearVideos: ()       => api.delete('/scraper/videos/site/pornhub'),
+		getStats: () => api.get('/scraper/pornhub/stats'),
+		getKeywords: () => api.get('/scraper/pornhub/keywords'),
+		getVideos: (params) => api.get('/scraper/pornhub/videos', { params }),
+		scrape: (data) => api.post('/scraper/pornhub/scrape', data),
+		clearVideos: () => api.delete('/scraper/videos/site/pornhub'),
 	},
 
 	// ── LuxureTV ──────────────────────────────────────────────────────────
 	luxuretv: {
-		getStats:      ()       => api.get('/scraper/luxuretv/stats'),
-		getCategories: ()       => api.get('/scraper/luxuretv/categories'),
-		getVideos:     (params) => api.get('/scraper/luxuretv/videos', { params }),
-		getPerformers: ()       => api.get('/scraper/luxuretv/performers'),
-		getTags:       ()       => api.get('/scraper/luxuretv/tags'),
-		scrape:        (data)   => api.post('/scraper/luxuretv/scrape', data),
-		fetchEmbeds:   ()       => api.post('/scraper/luxuretv/fetch-embeds'),
-		clearVideos:   ()       => api.delete('/scraper/videos/site/luxuretv'),
+		getStats: () => api.get('/scraper/luxuretv/stats'),
+		getCategories: () => api.get('/scraper/luxuretv/categories'),
+		getVideos: (params) => api.get('/scraper/luxuretv/videos', { params }),
+		getPerformers: () => api.get('/scraper/luxuretv/performers'),
+		getTags: () => api.get('/scraper/luxuretv/tags'),
+		scrape: (data) => api.post('/scraper/luxuretv/scrape', data),
+		fetchEmbeds: () => api.post('/scraper/luxuretv/fetch-embeds'),
+		clearVideos: () => api.delete('/scraper/videos/site/luxuretv'),
 	},
 
 	// ── Sexuria ───────────────────────────────────────────────────────────
 	sexuria: {
-		getStats:         ()         => api.get('/scraper/sexuria/stats'),
-		getCategories:    ()         => api.get('/scraper/sexuria/categories'),
-		getItems:         (params)   => api.get('/scraper/sexuria/items', { params }),
-		getSearchOptions: ()         => api.get('/scraper/sexuria/search-options'),
-		scrape:           (data)     => api.post('/scraper/sexuria/scrape', data),
-		advancedSearch:   (data)     => api.post('/scraper/sexuria/advanced-search', data),
-		getItemDetails:   (data)     => api.post('/scraper/sexuria/item-details', data),
-		extractItemLinks: (id, url)  => api.post(`/scraper/sexuria/items/${id}/extract-links`, { url }),
-		getItemLinks:     (id)       => api.get(`/scraper/sexuria/items/${id}/links`),
-		verifyItemLinks:  (id)       => api.post(`/scraper/sexuria/items/${id}/verify-links`),
-		clearItems:       ()         => api.delete('/scraper/videos/site/sexuria'),
+		getStats: () => api.get('/scraper/sexuria/stats'),
+		getCategories: () => api.get('/scraper/sexuria/categories'),
+		getItems: (params) => api.get('/scraper/sexuria/items', { params }),
+		getSearchOptions: () => api.get('/scraper/sexuria/search-options'),
+		scrape: (data) => api.post('/scraper/sexuria/scrape', data),
+		advancedSearch: (data) => api.post('/scraper/sexuria/advanced-search', data),
+		getItemDetails: (data) => api.post('/scraper/sexuria/item-details', data),
+		extractItemLinks: (id, url) => api.post(`/scraper/sexuria/items/${id}/extract-links`, { url }),
+		getItemLinks: (id) => api.get(`/scraper/sexuria/items/${id}/links`),
+		verifyItemLinks: (id) => api.post(`/scraper/sexuria/items/${id}/verify-links`),
+		clearItems: () => api.delete('/scraper/videos/site/sexuria'),
 	},
 
 	// ── Rule34Video ───────────────────────────────────────────────────────
 	rule34video: {
-		getStats:            ()        => api.get('/scraper/rule34video/stats'),
-		getVideos:           (params)  => api.get('/scraper/rule34video/videos', { params }),
-		scrape:              (data)    => api.post('/scraper/rule34video/scrape', data),
-		clearVideos:         ()        => api.delete('/scraper/videos/site/rule34video'),
-		getFilterOptions:    ()        => api.get('/scraper/rule34video/filter-options'),
-		getCategories:       ()        => api.get('/scraper/rule34video/categories'),
-		getLocalCategories:  ()        => api.get('/scraper/rule34video/local-categories'),
-		getModels:           ()        => api.get('/scraper/rule34video/models'),
-		getVideoDetails:     (url)     => api.get('/scraper/rule34video/video-details', { params: { url } }),
-		getDownloadURL:      (url)     => api.get('/scraper/rule34video/download-url', { params: { url } }),
+		getStats: () => api.get('/scraper/rule34video/stats'),
+		getVideos: (params) => api.get('/scraper/rule34video/videos', { params }),
+		scrape: (data) => api.post('/scraper/rule34video/scrape', data),
+		clearVideos: () => api.delete('/scraper/videos/site/rule34video'),
+		getFilterOptions: () => api.get('/scraper/rule34video/filter-options'),
+		getCategories: () => api.get('/scraper/rule34video/categories'),
+		getLocalCategories: () => api.get('/scraper/rule34video/local-categories'),
+		getModels: () => api.get('/scraper/rule34video/models'),
+		getVideoDetails: (url) => api.get('/scraper/rule34video/video-details', { params: { url } }),
+		getDownloadURL: (url) => api.get('/scraper/rule34video/download-url', { params: { url } }),
 	},
 
 	// ── Motherless ────────────────────────────────────────────────────────
 	motherless: {
-		getStats:    ()       => api.get('/scraper/motherless/stats'),
-		getVideos:   (params) => api.get('/scraper/motherless/videos', { params }),
-		scrape:      (data)   => api.post('/scraper/motherless/scrape', data),
-		clearVideos: ()       => api.delete('/scraper/videos/site/motherless'),
+		getStats: () => api.get('/scraper/motherless/stats'),
+		getVideos: (params) => api.get('/scraper/motherless/videos', { params }),
+		scrape: (data) => api.post('/scraper/motherless/scrape', data),
+		clearVideos: () => api.delete('/scraper/videos/site/motherless'),
 	},
 
 	// ── LeakVids ──────────────────────────────────────────────────────────
 	leakvids: {
-		getStats:    ()       => api.get('/scraper/leakvids/stats'),
-		getVideos:   (params) => api.get('/scraper/leakvids/videos', { params }),
-		scrape:      (data)   => api.post('/scraper/leakvids/scrape', data),
-		clearVideos: ()       => api.delete('/scraper/videos/site/leakvids'),
+		getStats: () => api.get('/scraper/leakvids/stats'),
+		getVideos: (params) => api.get('/scraper/leakvids/videos', { params }),
+		scrape: (data) => api.post('/scraper/leakvids/scrape', data),
+		clearVideos: () => api.delete('/scraper/videos/site/leakvids'),
 	},
 
 	// ── HQPorner ──────────────────────────────────────────────────────────
 	hqporner: {
-		getStats:      ()       => api.get('/scraper/hqporner/stats'),
-		getPerformers: ()       => api.get('/scraper/hqporner/performers'),
-		getTags:       ()       => api.get('/scraper/hqporner/tags'),
-		getVideos:     (params) => api.get('/scraper/hqporner/videos', { params }),
-		scrape:        (data)   => api.post('/scraper/hqporner/scrape', data),
-		clearVideos:   ()       => api.delete('/scraper/videos/site/hqporner'),
+		getStats: () => api.get('/scraper/hqporner/stats'),
+		getPerformers: () => api.get('/scraper/hqporner/performers'),
+		getTags: () => api.get('/scraper/hqporner/tags'),
+		getVideos: (params) => api.get('/scraper/hqporner/videos', { params }),
+		scrape: (data) => api.post('/scraper/hqporner/scrape', data),
+		clearVideos: () => api.delete('/scraper/videos/site/hqporner'),
 	},
 }
 

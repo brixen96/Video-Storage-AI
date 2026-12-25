@@ -5,13 +5,13 @@ This document provides example API requests you can use to test the endpoints.
 ## Base URL
 
 ```
-http://localhost:8080
+http://localhost:3001
 ```
 
 ## Health Check
 
 ```bash
-GET http://localhost:8080/health
+GET http://localhost:3001/health
 ```
 
 **Response:**
@@ -30,7 +30,7 @@ GET http://localhost:8080/health
 ### 1. Get All Performers
 
 ```bash
-GET http://localhost:8080/api/v1/performers
+GET http://localhost:3001/api/v1/performers
 ```
 
 **Response:**
@@ -56,19 +56,19 @@ GET http://localhost:8080/api/v1/performers
 ### 2. Search Performers
 
 ```bash
-GET http://localhost:8080/api/v1/performers?search=Dredd
+GET http://localhost:3001/api/v1/performers?search=Dredd
 ```
 
 ### 3. Get Single Performer
 
 ```bash
-GET http://localhost:8080/api/v1/performers/1
+GET http://localhost:3001/api/v1/performers/1
 ```
 
 ### 4. Create Performer
 
 ```bash
-POST http://localhost:8080/api/v1/performers
+POST http://localhost:3001/api/v1/performers
 Content-Type: application/json
 
 {
@@ -87,7 +87,7 @@ Content-Type: application/json
 ### 5. Update Performer
 
 ```bash
-PUT http://localhost:8080/api/v1/performers/1
+PUT http://localhost:3001/api/v1/performers/1
 Content-Type: application/json
 
 {
@@ -99,13 +99,13 @@ Content-Type: application/json
 ### 6. Delete Performer
 
 ```bash
-DELETE http://localhost:8080/api/v1/performers/1
+DELETE http://localhost:3001/api/v1/performers/1
 ```
 
 ### 7. Reset Performer Metadata
 
 ```bash
-POST http://localhost:8080/api/v1/performers/1/reset-metadata
+POST http://localhost:3001/api/v1/performers/1/reset-metadata
 ```
 
 ---
@@ -117,7 +117,7 @@ POST http://localhost:8080/api/v1/performers/1/reset-metadata
 This will scan your performer assets directory and automatically create database entries for each performer.
 
 ```bash
-POST http://localhost:8080/api/v1/files/scan
+POST http://localhost:3001/api/v1/files/scan
 Content-Type: application/json
 
 {
@@ -144,7 +144,7 @@ Content-Type: application/json
 ### 2. Scan Video Directory
 
 ```bash
-POST http://localhost:8080/api/v1/files/scan
+POST http://localhost:3001/api/v1/files/scan
 Content-Type: application/json
 
 {
@@ -161,13 +161,13 @@ Content-Type: application/json
 ### Get All Performers
 
 ```bash
-curl http://localhost:8080/api/v1/performers
+curl http://localhost:3001/api/v1/performers
 ```
 
 ### Scan Performer Directory
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/files/scan \
+curl -X POST http://localhost:3001/api/v1/files/scan \
   -H "Content-Type: application/json" \
   -d "{\"directory\": \"c:\\\\Repos\\\\Video Storage AI\\\\api\\\\assets\\\\performers\", \"type\": \"performers\"}"
 ```
@@ -175,7 +175,7 @@ curl -X POST http://localhost:8080/api/v1/files/scan \
 ### Create a Performer
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/performers \
+curl -X POST http://localhost:3001/api/v1/performers \
   -H "Content-Type: application/json" \
   -d "{\"name\": \"Test Performer\", \"folder_path\": \"./assets/performers/Test Performer\"}"
 ```
@@ -187,7 +187,7 @@ curl -X POST http://localhost:8080/api/v1/performers \
 ### Get All Performers
 
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/performers" -Method GET
+Invoke-RestMethod -Uri "http://localhost:3001/api/v1/performers" -Method GET
 ```
 
 ### Scan Performer Directory
@@ -198,7 +198,7 @@ $body = @{
     type = "performers"
 } | ConvertTo-Json
 
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/files/scan" -Method POST -Body $body -ContentType "application/json"
+Invoke-RestMethod -Uri "http://localhost:3001/api/v1/files/scan" -Method POST -Body $body -ContentType "application/json"
 ```
 
 ### Create a Performer
@@ -209,7 +209,7 @@ $body = @{
     folder_path = "./assets/performers/Test Performer"
 } | ConvertTo-Json
 
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/performers" -Method POST -Body $body -ContentType "application/json"
+Invoke-RestMethod -Uri "http://localhost:3001/api/v1/performers" -Method POST -Body $body -ContentType "application/json"
 ```
 
 ---
@@ -231,17 +231,17 @@ Invoke-RestMethod -Uri "http://localhost:8080/api/v1/performers" -Method POST -B
        type = "performers"
    } | ConvertTo-Json
 
-   Invoke-RestMethod -Uri "http://localhost:8080/api/v1/files/scan" -Method POST -Body $body -ContentType "application/json"
+   Invoke-RestMethod -Uri "http://localhost:3001/api/v1/files/scan" -Method POST -Body $body -ContentType "application/json"
    ```
 
 3. **View all performers:**
    ```powershell
-   Invoke-RestMethod -Uri "http://localhost:8080/api/v1/performers" -Method GET
+   Invoke-RestMethod -Uri "http://localhost:3001/api/v1/performers" -Method GET
    ```
 
 4. **Access performer preview videos:**
    ```
-   http://localhost:8080/assets/performers/Dredd/37384681a_1_chr2_prob4.mkv
+   http://localhost:3001/assets/performers/Dredd/37384681a_1_chr2_prob4.mkv
    ```
 
 ---

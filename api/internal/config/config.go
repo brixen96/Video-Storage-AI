@@ -17,6 +17,7 @@ type Config struct {
 	Database DatabaseConfig
 	Paths    PathsConfig
 	API      APIConfig
+	Scraper  ScraperConfig
 }
 
 // ServerConfig holds server-related configuration
@@ -47,6 +48,20 @@ type APIConfig struct {
 	AdultDataLinkAPIKey string
 }
 
+// ScraperConfig holds scraper-specific configuration.
+//
+// ProxyURL exists because simpcity.cr sits behind DDoS-Guard, which returns 403
+// to datacenter/blocked IPs and 504 to blocked residential IPs. A VPN or proxy
+// is the only way the scraper can reach the site. Setting SCRAPER_PROXY_URL
+// routes ONLY scraper traffic through it, so the rest of the app keeps using
+// the normal connection.
+//
+// Supported schemes: http://, https://, socks5://, socks5h://
+// Example: socks5://127.0.0.1:1080 or http://user:pass@host:8080
+type ScraperConfig struct {
+	ProxyURL string
+}
+
 // AppUserConfig holds user-modifiable settings persisted to config.json in AppData.
 // These are the defaults; environment variables always take precedence.
 type AppUserConfig struct {
@@ -70,7 +85,7 @@ func DataDir() string {
 // GetUserConfig returns the current persisted user configuration.
 func GetUserConfig() AppUserConfig {
 	if userConfig == nil {
-		return AppUserConfig{ServerPort: "8080"}
+		return AppUserConfig{ServerPort: "3001"}
 	}
 	return *userConfig
 }
@@ -78,7 +93,7 @@ func GetUserConfig() AppUserConfig {
 // SaveUserConfig persists the user configuration to config.json.
 func SaveUserConfig(cfg AppUserConfig) error {
 	if cfg.ServerPort == "" {
-		cfg.ServerPort = "8080"
+		cfg.ServerPort = "3001"
 	}
 	if cfg.WebPort == "" {
 		cfg.WebPort = "3000"
@@ -110,7 +125,7 @@ func resolveDataDir() string {
 
 // loadUserConfig reads config.json from the data directory, creating it with defaults if missing.
 func loadUserConfig() AppUserConfig {
-	defaults := AppUserConfig{ServerPort: "8080", WebPort: "3000"}
+	defaults := AppUserConfig{ServerPort: "3001", WebPort: "3000"}
 
 	configPath := filepath.Join(dataDir, "config.json")
 	data, err := os.ReadFile(configPath)
@@ -181,6 +196,9 @@ func Load() (*Config, error) {
 		},
 		API: APIConfig{
 			AdultDataLinkAPIKey: getEnv("ADULTDATALINK_API_KEY", ""),
+		},
+		Scraper: ScraperConfig{
+			ProxyURL: getEnv("SCRAPER_PROXY_URL", ""),
 		},
 	}
 

@@ -279,7 +279,7 @@ All follow the same pattern:
 
 ### 3.4 Frontend Services (`src/services/api.js`)
 
-**Base URL:** `http://localhost:8080/api/v1`
+**Base URL:** `http://localhost:3001/api/v1`
 **Timeout:** 600 seconds
 **Response handling:** Axios interceptor returns `response.data` directly — all callers receive `{ success, data, message }` directly.
 
@@ -521,7 +521,7 @@ getLogsByPerformer(id)  getLogsByThread(id)  deleteOldLogs(days)
 
 **Singleton** initialized in `App.vue`, shared via import.
 
-**Connection:** `ws://localhost:8080/api/v1/ws`
+**Connection:** `ws://localhost:3001/api/v1/ws`
 **Reconnection:** Up to 5 attempts, 3-second delay between retries
 
 **Event subscriptions (`.on(eventType, handler)`):**
@@ -1855,7 +1855,7 @@ GET  /system/informaticons       getSystemInformation()
 ```env
 DATABASE_PATH=api/data/database.db
 SERVER_HOST=localhost
-SERVER_PORT=8080
+SERVER_PORT=3001
 SERVER_MODE=debug   # or release
 LOG_LEVEL=info
 ```
@@ -1889,7 +1889,7 @@ go build ./...
 ```dockerfile
 # Dockerfile in project root
 # /output volume for persistent data (database, assets, backups)
-# Port 8080 exposed
+# Port 3001 exposed
 ```
 
 **Volume mount:** `/output` → contains `database.db`, `assets/`, `backups/`

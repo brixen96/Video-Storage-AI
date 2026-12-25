@@ -20,6 +20,7 @@ var schedulerJobTypes = []string{
 	"cleanup_old_activities", "cleanup_old_activity_logs",
 	"cleanup_old_console_logs", "cleanup_old_audit_logs",
 	"database_backup", "cleanup_old_backups",
+	"visual_scan",
 }
 
 // schedulerAccess is set by the api layer (see SetSchedulerAccess) so tools
@@ -79,13 +80,13 @@ func (s *AICompanionService) registerSchedulerTools() {
 				"Schedule: interval (interval_minutes), cron (cron_expression), or once (run_at RFC3339). " +
 				"Use when Brix asks to automate something recurring — confirm the job type and schedule with him before creating.",
 			Parameters: map[string]interface{}{"type": "object", "properties": map[string]interface{}{
-				"job_type":        map[string]interface{}{"type": "string", "description": "One of the valid job types listed in the description"},
-				"schedule_type":   map[string]interface{}{"type": "string", "enum": []string{"interval", "cron", "once"}, "description": "How the job repeats"},
+				"job_type":         map[string]interface{}{"type": "string", "description": "One of the valid job types listed in the description"},
+				"schedule_type":    map[string]interface{}{"type": "string", "enum": []string{"interval", "cron", "once"}, "description": "How the job repeats"},
 				"interval_minutes": map[string]interface{}{"type": "number", "description": "For interval: minutes between runs (e.g. 1440 = daily)"},
-				"cron_expression": map[string]interface{}{"type": "string", "description": "For cron: standard 5-field cron expression (e.g. '0 3 * * *' = daily 03:00)"},
-				"run_at":          map[string]interface{}{"type": "string", "description": "For once: RFC3339 timestamp (e.g. 2026-11-01T03:00:00)"},
-				"target_id":       map[string]interface{}{"type": "number", "description": "Target ID — required for scrape_thread (the thread ID)"},
-				"enabled":         map[string]interface{}{"type": "boolean", "description": "Start enabled (default: true)"},
+				"cron_expression":  map[string]interface{}{"type": "string", "description": "For cron: standard 5-field cron expression (e.g. '0 3 * * *' = daily 03:00)"},
+				"run_at":           map[string]interface{}{"type": "string", "description": "For once: RFC3339 timestamp (e.g. 2026-11-01T03:00:00)"},
+				"target_id":        map[string]interface{}{"type": "number", "description": "Target ID — required for scrape_thread (the thread ID)"},
+				"enabled":          map[string]interface{}{"type": "boolean", "description": "Start enabled (default: true)"},
 			}, "required": []string{"job_type", "schedule_type"}},
 		},
 	}, func(args map[string]interface{}) (interface{}, error) {

@@ -113,7 +113,7 @@ echo DATABASE_PATH="%DATA_DIR%/videos.db"
 echo THUMBNAIL_DIR="%DATA_DIR%/thumbnails"
 echo PERFORMER_DIR="%DATA_DIR%/performers"
 echo ASSETS_BASE_DIR="%DATA_DIR%"
-echo SERVER_PORT=8080
+echo SERVER_PORT=3001
 echo SERVER_HOST=localhost
 echo SERVER_MODE=release
 ) > "%RELEASE_DIR%\.env"
@@ -139,10 +139,10 @@ echo [6/6] Health check (TCP port verification)...
 powershell -Command ^
   "$api=$false; $web=$false; " ^
   "for($i=0; $i -lt 15; $i++){ " ^
-  "  try { $c=New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1',8080); $c.Close(); $api=$true } catch {}; " ^
+  "  try { $c=New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1',3001); $c.Close(); $api=$true } catch {}; " ^
   "  try { $c=New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1',3000); $c.Close(); $web=$true } catch {}; " ^
   "  if($api -and $web){ break }; Start-Sleep 2 } " ^
-  "if($api){ Write-Host '   API  :8080  OK - listening' } else { Write-Host '   API  :8080  NOT RESPONDING' -ForegroundColor Red }; " ^
+  "if($api){ Write-Host '   API  :3001  OK - listening' } else { Write-Host '   API  :3001  NOT RESPONDING' -ForegroundColor Red }; " ^
   "if($web){ Write-Host '   Web  :3000  OK - listening' } else { Write-Host '   Web  :3000  NOT RESPONDING' -ForegroundColor Red }; " ^
   "if(-not ($api -and $web)){ exit 1 }"
 set "HEALTH=%ERRORLEVEL%"

@@ -768,6 +768,22 @@
 	border-radius: 3px;
 }
 
+/* Resume progress bar along the bottom of a Continue Watching thumbnail */
+.shelf-progress-bar {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	height: 3px;
+	background: rgba(0, 0, 0, 0.6);
+}
+
+.shelf-progress-fill {
+	height: 100%;
+	background: #0dcaf0;
+	transition: width 0.2s ease;
+}
+
 .shelf-info {
 	padding: 0.4rem 0.5rem;
 }

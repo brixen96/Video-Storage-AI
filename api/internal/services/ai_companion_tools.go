@@ -48,6 +48,7 @@ func (s *AICompanionService) buildToolRegistry() {
 	s.registerModelTools()
 	s.registerStoryboardTools()
 	s.registerSceneTools()
+	s.registerVisionTools()
 	s.registerBannerlordTools()
 }
 

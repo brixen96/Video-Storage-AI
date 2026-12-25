@@ -32,7 +32,7 @@ yarn build
 # Navigate to API directory
 cd api
 
-# Run development server (http://localhost:8080)
+# Run development server (http://localhost:3001)
 go run ./cmd/server
 
 # Build production binary
@@ -116,7 +116,7 @@ video-storage-ai/
 ### Environment Variables
 Create a `.env` file in the `api` directory:
 ```env
-SERVER_PORT=8080
+SERVER_PORT=3001
 DATABASE_PATH=./data/database.db
 ASSETS_BASE_DIR=./assets
 ```

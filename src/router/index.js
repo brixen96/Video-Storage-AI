@@ -52,6 +52,11 @@ const routes = [
 		component: () => import(/* webpackChunkName: "tags" */ '@/views/TagsPage.vue'),
 	},
 	{
+		path: '/visual-tags',
+		name: 'VisualTags',
+		component: () => import(/* webpackChunkName: "visual-tags" */ '@/views/VisualTagReviewPage.vue'),
+	},
+	{
 		path: '/activity',
 		name: 'Activity',
 		component: () => import(/* webpackChunkName: "activity" */ '@/views/ActivityPage.vue'),

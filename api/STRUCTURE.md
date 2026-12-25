@@ -111,7 +111,7 @@ All endpoints are prefixed with `/api/v1/`
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| `SERVER_PORT` | API server port | `8080` |
+| `SERVER_PORT` | API server port | `3001` |
 | `SERVER_HOST` | API server host | `localhost` |
 | `SERVER_MODE` | Gin mode (debug/release) | `debug` |
 | `DATABASE_PATH` | SQLite database file path | `./data/video_storage.db` |

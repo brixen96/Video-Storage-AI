@@ -46,7 +46,7 @@ Since simpcity.cr requires login to access forum threads, you need to provide yo
 Send a POST request to set the cookie:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/scraper/session \
+curl -X POST http://localhost:3001/api/v1/scraper/session \
   -H "Content-Type: application/json" \
   -d '{"cookie":"your_cookie_string_here"}'
 ```
@@ -61,7 +61,7 @@ ogaddgmetaprof_csrf=YwWS-c1Le7F024lc; ogaddgmetaprof_session=NQDij4aJxP8-YUBuY0-
 Check if authentication is configured:
 
 ```bash
-curl http://localhost:8080/api/v1/scraper/session
+curl http://localhost:3001/api/v1/scraper/session
 ```
 
 Response:
@@ -139,7 +139,7 @@ To scrape multiple threads, use the API:
 
 ```bash
 for url in thread1_url thread2_url thread3_url; do
-  curl -X POST http://localhost:8080/api/v1/scraper/threads/scrape \
+  curl -X POST http://localhost:3001/api/v1/scraper/threads/scrape \
     -H "Content-Type: application/json" \
     -d "{\"url\":\"$url\"}"
   sleep 5  # Wait 5 seconds between requests

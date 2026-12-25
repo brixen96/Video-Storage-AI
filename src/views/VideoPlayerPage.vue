@@ -76,6 +76,26 @@
 						</div>
 					</div>
 
+					<!-- Chapter strip + trickplay scrub preview -->
+					<div v-if="!isScrapedVideo && chapters.length > 0" class="chapter-strip-wrap">
+						<div class="chapter-strip" @mouseleave="hoverChapter = null">
+							<div
+								v-for="(ch, idx) in chapters"
+								:key="ch.id || idx"
+								class="chapter-segment"
+								:style="{ flexGrow: ch.end_seconds - ch.start_seconds }"
+								:class="{ active: currentChapterIndex === idx }"
+								@click="seekToChapter(ch)"
+								@mouseenter="hoverChapter = ch"
+							>
+								<span class="chapter-label">{{ ch.label }}</span>
+							</div>
+						</div>
+						<div v-if="hoverChapter" class="chapter-tooltip">
+							{{ hoverChapter.label }} · {{ formatDuration(hoverChapter.start_seconds) }}
+						</div>
+					</div>
+
 					<!-- Auto-play next countdown overlay -->
 					<Transition name="autoplay-fade">
 						<div v-if="autoPlayCountdown > 0 && relatedVideos.length > 0" class="autoplay-overlay">
@@ -168,6 +188,24 @@
 								<font-awesome-icon :icon="['fas', 'edit']" />
 								Edit
 							</button>
+							<button
+								class="btn btn-outline-secondary"
+								:disabled="detectingChapters"
+								@click="detectChapters"
+								title="Detect scene chapters with ffmpeg"
+							>
+								<font-awesome-icon :icon="['fas', detectingChapters ? 'spinner' : 'film']" :spin="detectingChapters" />
+								{{ detectingChapters ? 'Detecting...' : 'Detect Scenes' }}
+							</button>
+							<button
+								class="btn btn-outline-secondary"
+								:disabled="analyzingVisually"
+								@click="analyzeVisually"
+								title="Scan frames with the vision model to suggest tags"
+							>
+								<font-awesome-icon :icon="['fas', analyzingVisually ? 'spinner' : 'eye']" :spin="analyzingVisually" />
+								{{ analyzingVisually ? 'Scanning...' : 'Scan Frames' }}
+							</button>
 							<button class="btn btn-outline-info" @click="addToEditList">
 								<font-awesome-icon :icon="['fas', video.in_edit_list ? 'check' : 'list-check']" />
 								{{ video.in_edit_list ? 'In Edit List' : 'Add to Edit List' }}
@@ -188,9 +226,73 @@
 							</div>
 						</div>
 
+						<!-- Frame-scan results (inline so they don't vanish with the toast) -->
+						<div v-if="visualResult || visualError" class="visual-scan-panel mt-3">
+							<div v-if="visualError" class="alert alert-danger py-2 mb-0">
+								<font-awesome-icon :icon="['fas', 'exclamation-triangle']" class="me-2" />
+								{{ visualError }}
+							</div>
+							<div v-else>
+								<div class="vs-header">
+									<strong>
+										<font-awesome-icon :icon="['fas', 'eye']" class="me-2" />
+										Frame Scan Results
+									</strong>
+									<span class="vs-meta">
+										{{ visualResult.frames }} frames · ${{ visualResult.cost.toFixed(6) }}
+									</span>
+								</div>
+
+								<div v-if="visualResult.suggestions.length" class="vs-suggestions">
+									<div v-for="s in visualResult.suggestions" :key="s.id" class="vs-chip" :title="s.reason">
+										<span class="vs-tag">{{ s.tag_name }}</span>
+										<span class="vs-conf" :class="s.confidence >= 0.85 ? 'high' : s.confidence >= 0.7 ? 'med' : 'low'">
+											{{ Math.round(s.confidence * 100) }}%
+										</span>
+									</div>
+								</div>
+								<div v-else class="vs-empty">No tag suggestions were produced for this video.</div>
+
+								<!-- Why each tag was suggested -->
+								<ul v-if="visualResult.suggestions.length" class="vs-reasons">
+									<li v-for="s in visualResult.suggestions" :key="'r' + s.id">
+										<b>{{ s.tag_name }}</b> — {{ s.reason }}
+									</li>
+								</ul>
+
+								<!-- Attributes the model saw but the library has no tag for -->
+								<div v-if="visualResult.skipped && visualResult.skipped.length" class="vs-skipped">
+									<font-awesome-icon :icon="['fas', 'circle-info']" class="me-1" />
+									No matching tag for: <b>{{ visualResult.skipped.join(', ') }}</b>
+									<span class="vs-skipped-hint">— add them on the Tags page to capture these</span>
+								</div>
+								<div class="vs-attrs">
+									<span v-if="visualResult.analysis.body_type && visualResult.analysis.body_type !== 'not_visible'">
+										Body: <b>{{ visualResult.analysis.body_type }}</b>
+									</span>
+									<span v-if="visualResult.analysis.breast_size && visualResult.analysis.breast_size !== 'not_visible'">
+										Breast: <b>{{ visualResult.analysis.breast_size }}</b>
+									</span>
+									<span v-if="visualResult.analysis.hair_color && visualResult.analysis.hair_color !== 'not_visible'">
+										Hair: <b>{{ visualResult.analysis.hair_color }}</b>
+									</span>
+									<span v-if="visualResult.analysis.settings && visualResult.analysis.settings.length">
+										Setting: <b>{{ visualResult.analysis.settings.join(', ') }}</b>
+									</span>
+									<span v-if="visualResult.analysis.acts_visible && visualResult.analysis.acts_visible.length">
+										Acts: <b>{{ visualResult.analysis.acts_visible.join(', ') }}</b>
+									</span>
+								</div>
+
+								<router-link to="/visual-tags" class="btn btn-sm btn-primary mt-2">
+									<font-awesome-icon :icon="['fas', 'layer-group']" class="me-1" />
+									Review suggestions
+								</router-link>
+							</div>
+						</div>
+
 						<!-- Scraped Video Actions -->
-						<div v-if="isScrapedVideo" class="action-buttons mt-3">
-							<a :href="video.url" target="_blank" class="btn btn-outline-primary">
+						<div v-if="isScrapedVideo" class="action-buttons mt-3">							<a :href="video.url" target="_blank" class="btn btn-outline-primary">
 								<font-awesome-icon :icon="['fas', 'external-link-alt']" class="me-1" />
 								Open Source
 							</a>
@@ -420,7 +522,7 @@
 </template>
 
 <script>
-import { videosAPI, openInFirefox, scrapersAPI, jdownloaderAPI } from '@/services/api'
+import { videosAPI, openInFirefox, scrapersAPI, jdownloaderAPI, API_ORIGIN } from '@/services/api'
 import { getAssetURL } from '@/services/api'
 import { useFormatters } from '@/composables/useFormatters'
 
@@ -445,6 +547,17 @@ export default {
 			keyboardHintTimer: null,
 			hoverRating: 0,
 			linkedVideo: null,
+			resumePosition: 0,
+			resumeApplied: false,
+			progressSaveTimer: null,
+			lastSavedPosition: 0,
+			chapters: [],
+			hoverChapter: null,
+			detectingChapters: false,
+			analyzingVisually: false,
+			// Frame-scan results, shown inline so they don't vanish with the toast
+			visualResult: null,
+			visualError: '',
 		}
 	},
 	computed: {
@@ -498,7 +611,7 @@ export default {
 		},
 		videoUrl() {
 			if (!this.video) return ''
-			const origin = window.VSAI_API_URL || 'http://localhost:8080'
+			const origin = window.VSAI_API_URL || API_ORIGIN
 			return `${origin}/api/v1/videos/${this.video.id}/stream`
 		},
 		videoFileExt() {
@@ -529,6 +642,13 @@ export default {
 			const playable = ['.mp4', '.webm', '.ogg', '.m4v', '.mpg', '.mpeg']
 			return playable.includes(this.videoFileExt)
 		},
+		currentChapterIndex() {
+			if (!this.chapters.length) return -1
+			for (let i = this.chapters.length - 1; i >= 0; i--) {
+				if (this.currentTime >= this.chapters[i].start_seconds) return i
+			}
+			return 0
+		},
 	},
 	created() {
 		const formatters = useFormatters()
@@ -555,7 +675,7 @@ export default {
 				let response
 				if (type === 'scraped') {
 					// Load scraped video from scraper API
-					response = await fetch(`http://localhost:8080/api/v1/scraper/videos/${id}`)
+					response = await fetch(`${API_ORIGIN}/api/v1/scraper/videos/${id}`)
 					const data = await response.json()
 					if (data.success) {
 						this.video = data.data
@@ -569,9 +689,11 @@ export default {
 					this.video = response
 				}
 
-				// Only increment play count if we have a valid video with an ID and it's a local video
+				// Only record the play for local videos with a valid ID
 				if (this.video && this.video.id && type === 'local') {
-					await this.incrementPlayCount()
+					await this.recordPlayed()
+					await this.loadResumePosition()
+					this.loadChapters()
 				}
 
 				// Load confirmed linked video if one exists
@@ -663,11 +785,122 @@ export default {
 				console.error('Failed to load related videos:', error)
 			}
 		},
-		async incrementPlayCount() {
+		async recordPlayed() {
 			try {
-				await videosAPI.update(this.video.id, { play_count: (this.video.play_count || 0) + 1 })
+				await videosAPI.recordPlayed(this.video.id)
+				// Reflect the bump locally so the UI doesn't need a refetch
+				this.video.play_count = (this.video.play_count || 0) + 1
 			} catch (error) {
-				console.error('Failed to increment play count:', error)
+				console.error('Failed to record play:', error)
+			}
+		},
+		async loadResumePosition() {
+			try {
+				const res = await videosAPI.getProgress(this.video.id)
+				const progress = res?.data ?? res
+				if (progress && !progress.completed && progress.position_seconds > 5) {
+					this.resumePosition = progress.position_seconds
+				}
+			} catch (error) {
+				console.error('Failed to load resume position:', error)
+			}
+		},
+		async loadChapters() {
+			if (!this.video?.id) return
+			try {
+				const res = await videosAPI.getChapters(this.video.id)
+				const list = res?.data ?? res
+				this.chapters = Array.isArray(list) ? list : []
+			} catch (error) {
+				console.error('Failed to load chapters:', error)
+				this.chapters = []
+			}
+		},
+		seekToChapter(ch) {
+			const el = this.$refs.videoElement
+			if (!el) return
+			el.currentTime = ch.start_seconds
+			el.play().catch(() => {})
+		},
+		async detectChapters() {
+			if (!this.video?.id || this.detectingChapters) return
+			this.detectingChapters = true
+			this.$toast.info('Detecting scenes', 'Running ffmpeg scene detection — this can take a minute...')
+			try {
+				const res = await videosAPI.detectChapters(this.video.id)
+				const list = res?.data ?? res
+				this.chapters = Array.isArray(list) ? list : []
+				this.$toast.success('Scenes detected', `Found ${this.chapters.length} chapters`)
+			} catch (error) {
+				console.error('Failed to detect chapters:', error)
+				this.$toast.error('Detection failed', 'Could not detect scenes for this video')
+			} finally {
+				this.detectingChapters = false
+			}
+		},
+		async analyzeVisually() {
+			if (!this.video?.id || this.analyzingVisually) return
+			this.analyzingVisually = true
+			this.visualResult = null
+			this.visualError = ''
+			this.$toast.info('Scanning frames', 'Extracting frames and asking the vision model what it sees...')
+			try {
+				const res = await videosAPI.analyzeVisually(this.video.id)
+				// The axios interceptor already unwraps response.data, so `res` is
+				// the API envelope: {success, message, data:{analysis, suggestions}}.
+				const payload = res?.data ?? res
+				const suggestions = payload?.suggestions ?? []
+				this.visualResult = {
+					analysis: payload?.analysis ?? {},
+					suggestions,
+					skipped: payload?.skipped ?? [],
+					frames: payload?.frames_analyzed ?? 0,
+					cost: payload?.cost_usd ?? 0,
+				}
+				if (suggestions.length > 0) {
+					this.$toast.success(
+						'Frame scan complete',
+						`${suggestions.length} tag suggestion${suggestions.length === 1 ? '' : 's'} queued for review`,
+						6000
+					)
+				} else {
+					this.$toast.info('Frame scan complete', 'No tag suggestions were produced', 6000)
+				}
+			} catch (error) {
+				console.error('Failed to analyze visually:', error)
+				this.visualError = error?.response?.data?.details || error?.message || 'Could not analyze this video'
+				this.$toast.error('Frame scan failed', this.visualError, 8000)
+			} finally {
+				this.analyzingVisually = false
+			}
+		},
+		applyResumePosition() {			if (this.resumeApplied || !this.resumePosition) return
+			const el = this.$refs.videoElement
+			if (!el) return
+			el.currentTime = this.resumePosition
+			this.resumeApplied = true
+			this.$toast.info('Resumed', `Continuing from ${this.formatDuration(this.resumePosition)}`)
+		},
+		scheduleProgressSave() {
+			if (this.isScrapedVideo || !this.video?.id) return
+			if (this.progressSaveTimer) return
+			this.progressSaveTimer = setTimeout(() => {
+				this.progressSaveTimer = null
+				this.saveProgress()
+			}, 10000)
+		},
+		async saveProgress() {
+			if (this.isScrapedVideo || !this.video?.id) return
+			const el = this.$refs.videoElement
+			if (!el || !el.duration) return
+			const position = el.currentTime
+			// Skip redundant writes when the position barely moved
+			if (Math.abs(position - this.lastSavedPosition) < 3) return
+			this.lastSavedPosition = position
+			try {
+				await videosAPI.saveProgress(this.video.id, position, el.duration)
+			} catch (error) {
+				console.error('Failed to save watch progress:', error)
 			}
 		},
 		async setRating(star) {
@@ -756,7 +989,7 @@ export default {
 
 			this.downloadLoading = true
 			try {
-				const response = await fetch(`http://localhost:8080/api/v1/scraper/rule34video/download-url?url=${encodeURIComponent(this.video.url)}`)
+				const response = await fetch(`${API_ORIGIN}/api/v1/scraper/rule34video/download-url?url=${encodeURIComponent(this.video.url)}`)
 				const data = await response.json()
 
 				if (data.success && data.data && data.data.download_url) {
@@ -782,13 +1015,19 @@ export default {
 			if (this.$refs.videoElement) {
 				this.duration = this.$refs.videoElement.duration
 			}
+			this.applyResumePosition()
 		},
 		onTimeUpdate() {
 			if (this.$refs.videoElement) {
 				this.currentTime = this.$refs.videoElement.currentTime
 			}
+			this.scheduleProgressSave()
 		},
 		onEnded() {
+			// Mark finished so the video drops off Continue Watching
+			if (!this.isScrapedVideo && this.video?.id) {
+				videosAPI.clearProgress(this.video.id).catch(() => {})
+			}
 			if (!this.isScrapedVideo && this.relatedVideos.length > 0) {
 				this.autoPlayCountdown = 5
 				this.autoPlayTimer = setInterval(() => {
@@ -850,7 +1089,7 @@ export default {
 			if (video.thumbnail_path) {
 				return getAssetURL(video.thumbnail_path)
 			}
-			return `http://localhost:8080/api/v1/videos/${video.id}/thumbnail`
+			return `${API_ORIGIN}/api/v1/videos/${video.id}/thumbnail`
 		},
 		getPerformerThumbURL(performer) {
 			if (performer.thumbnail_path) {
@@ -917,6 +1156,9 @@ export default {
 		this.cancelAutoPlay()
 		if (this.keyboardHintTimer) clearTimeout(this.keyboardHintTimer)
 		if (this._keyboardHintHideTimer) clearTimeout(this._keyboardHintHideTimer)
+		if (this.progressSaveTimer) clearTimeout(this.progressSaveTimer)
+		// Flush the final position so leaving mid-video resumes correctly
+		this.saveProgress()
 	},
 	watch: {
 		async '$route.params.id'(newId) {
@@ -929,6 +1171,12 @@ export default {
 				this.currentTime = 0
 				this.relatedVideos = []
 				this.directVideoUrl = null
+				this.resumePosition = 0
+				this.resumeApplied = false
+				this.lastSavedPosition = 0
+				this.chapters = []
+				this.hoverChapter = null
+				if (this.progressSaveTimer) { clearTimeout(this.progressSaveTimer); this.progressSaveTimer = null }
 				this.extractingVideoUrl = false
 				this.linkedVideo = null
 
@@ -944,4 +1192,114 @@ export default {
 
 <style scoped>
 @import '@/styles/pages/video_player_page.css';
+
+/* Frame-scan results panel */
+.visual-scan-panel {
+	background: rgba(13, 110, 253, 0.08);
+	border: 1px solid rgba(13, 110, 253, 0.35);
+	border-radius: 8px;
+	padding: 0.85rem 1rem;
+}
+
+.vs-header {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-bottom: 0.6rem;
+	flex-wrap: wrap;
+}
+
+.vs-meta {
+	font-size: 0.75rem;
+	color: var(--text-muted, #9aa0a6);
+}
+
+.vs-suggestions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	margin-bottom: 0.6rem;
+}
+
+.vs-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	background: rgba(13, 110, 253, 0.18);
+	border: 1px solid rgba(13, 110, 253, 0.45);
+	border-radius: 999px;
+	padding: 0.15rem 0.55rem;
+	font-size: 0.8rem;
+}
+
+.vs-tag {
+	font-weight: 600;
+}
+
+.vs-conf {
+	font-size: 0.7rem;
+	font-weight: 700;
+	padding: 0 0.3rem;
+	border-radius: 4px;
+}
+
+.vs-conf.high {
+	background: rgba(25, 135, 84, 0.25);
+	color: #4ade80;
+}
+
+.vs-conf.med {
+	background: rgba(255, 193, 7, 0.25);
+	color: #fbbf24;
+}
+
+.vs-conf.low {
+	background: rgba(220, 53, 69, 0.25);
+	color: #f87171;
+}
+
+.vs-empty {
+	font-size: 0.82rem;
+	color: var(--text-muted, #9aa0a6);
+	margin-bottom: 0.5rem;
+}
+
+.vs-attrs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.9rem;
+	font-size: 0.78rem;
+	color: var(--text-muted, #9aa0a6);
+}
+
+.vs-reasons {
+	list-style: none;
+	padding: 0;
+	margin: 0 0 0.6rem;
+	font-size: 0.78rem;
+	color: var(--text-muted, #9aa0a6);
+}
+
+.vs-reasons li {
+	padding: 0.1rem 0;
+}
+
+.vs-reasons b {
+	color: var(--text-primary, #e0e0e0);
+}
+
+.vs-skipped {
+	font-size: 0.75rem;
+	color: #fbbf24;
+	background: rgba(255, 193, 7, 0.1);
+	border: 1px solid rgba(255, 193, 7, 0.3);
+	border-radius: 6px;
+	padding: 0.35rem 0.6rem;
+	margin-bottom: 0.5rem;
+}
+
+.vs-skipped-hint {
+	color: var(--text-muted, #9aa0a6);
+}
 </style>

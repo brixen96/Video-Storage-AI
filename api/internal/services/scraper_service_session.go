@@ -59,7 +59,12 @@ func (s *ScraperService) GetSessionCookie() string {
 	return s.sessionCookie
 }
 
-// VerifySessionCookie verifies that the session cookie is valid by checking the user's profile
+// VerifySessionCookie verifies that the session cookie is valid by checking the user's profile.
+//
+// IMPORTANT: a 403 here does NOT mean the cookie is bad. simpcity.cr sits behind
+// DDoS-Guard, which returns 403 to blocked IPs before the session is ever
+// considered. Reporting that as "invalid cookie" sent us chasing the wrong
+// problem for days, so the two cases are now distinguished explicitly.
 func (s *ScraperService) VerifySessionCookie() (bool, string, error) {
 	if s.sessionCookie == "" {
 		return false, "", fmt.Errorf("no session cookie set")
@@ -80,8 +85,24 @@ func (s *ScraperService) VerifySessionCookie() (bool, string, error) {
 	}
 	defer resp.Body.Close()
 
-	// If we get redirected to login, the cookie is invalid
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+	// A 403 from DDoS-Guard means the request never reached the forum. This is an
+	// IP-level block, not an auth failure — say so plainly.
+	if resp.StatusCode == http.StatusForbidden {
+		return false, "", fmt.Errorf(
+			"blocked by DDoS-Guard (HTTP 403) — the server cannot reach simpcity.cr from its current IP. " +
+				"This is NOT a cookie problem. Route the scraper through a VPN/proxy by setting SCRAPER_PROXY_URL, " +
+				"or connect a system-wide VPN")
+	}
+
+	// 5xx from the origin (commonly 504) is also an IP block, not an auth failure.
+	if resp.StatusCode >= 500 {
+		return false, "", fmt.Errorf(
+			"origin returned HTTP %d — simpcity.cr is refusing this IP (DDoS-Guard passes the request but the "+
+				"origin times out). This is NOT a cookie problem. Route the scraper through a VPN/proxy via SCRAPER_PROXY_URL",
+			resp.StatusCode)
+	}
+
+	if resp.StatusCode == http.StatusUnauthorized {
 		return false, "", nil
 	}
 

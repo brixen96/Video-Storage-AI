@@ -8,7 +8,7 @@ This document provides concrete before/after comparisons showing the real-world 
 - **Dataset:** 5,697 videos, 92 performers
 - **Browser:** Chrome 120
 - **System:** Windows 11, 16GB RAM
-- **Network:** Local (localhost:8080)
+- **Network:** Local (localhost:3001)
 
 ---
 

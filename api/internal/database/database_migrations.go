@@ -1183,6 +1183,106 @@ func runMigrations() error {
 		}
 	}
 
+	// Migration 71: Watch progress — resume playback + real watch history.
+	// One row per video (latest position wins). position_seconds is where the
+	// user stopped; completed flips true once they reach the end so the
+	// "Continue Watching" shelf can exclude finished videos.
+	DB.Exec(`CREATE TABLE IF NOT EXISTS watch_progress (
+		video_id INTEGER PRIMARY KEY,
+		position_seconds REAL NOT NULL DEFAULT 0,
+		duration_seconds REAL NOT NULL DEFAULT 0,
+		completed BOOLEAN NOT NULL DEFAULT 0,
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+	)`)
+	DB.Exec(`CREATE INDEX IF NOT EXISTS idx_watch_progress_updated ON watch_progress(updated_at DESC)`)
+	DB.Exec(`CREATE INDEX IF NOT EXISTS idx_watch_progress_completed ON watch_progress(completed, updated_at DESC)`)
+
+	// Migration 72: Real scene detection + trickplay previews.
+	// video_chapters stores ffmpeg-detected scene boundaries (replaces the old
+	// hardcoded intro/main/outro simulation). videos.trickplay_path points at a
+	// sprite-sheet JPEG used for scrub-bar hover previews.
+	DB.Exec(`CREATE TABLE IF NOT EXISTS video_chapters (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		video_id INTEGER NOT NULL,
+		start_seconds REAL NOT NULL,
+		end_seconds REAL NOT NULL,
+		label TEXT NOT NULL DEFAULT '',
+		confidence REAL NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+	)`)
+	DB.Exec(`CREATE INDEX IF NOT EXISTS idx_video_chapters_video ON video_chapters(video_id, start_seconds)`)
+
+	var hasTrickplay int
+	DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name = 'trickplay_path'`).Scan(&hasTrickplay)
+	if hasTrickplay == 0 {
+		if _, err := DB.Exec(`ALTER TABLE videos ADD COLUMN trickplay_path TEXT`); err != nil && !isColumnExistsError(err) {
+			log.Printf("Migration 72 (videos.trickplay_path): %v", err)
+		} else {
+			log.Println("Migration 72: Added videos.trickplay_path")
+		}
+	}
+
+	// Migration 73: Persist RP storyboards + draft-used feedback on chat messages.
+	// storyboard holds the generated shot list JSON so it survives a reload;
+	// used marks the draft Brix actually pasted into the game (feedback loop).
+	for _, col := range []struct {
+		name string
+		ddl  string
+	}{
+		{"storyboard", `ALTER TABLE ai_chat_messages ADD COLUMN storyboard TEXT`},
+		{"used", `ALTER TABLE ai_chat_messages ADD COLUMN used BOOLEAN NOT NULL DEFAULT 0`},
+	} {
+		var exists int
+		DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('ai_chat_messages') WHERE name = ?`, col.name).Scan(&exists)
+		if exists == 0 {
+			if _, err := DB.Exec(col.ddl); err != nil && !isColumnExistsError(err) {
+				log.Printf("Migration 73 (ai_chat_messages.%s): %v", col.name, err)
+			} else {
+				log.Printf("Migration 73: Added ai_chat_messages.%s", col.name)
+			}
+		}
+	}
+
+	// Migration 74: Visual (frame-scan) analysis + human-reviewed tag suggestions.
+	// video_visual_analysis stores the raw vision-model JSON per video so tags can
+	// be re-derived later without paying for another scan. visual_tag_suggestions
+	// is the REVIEW QUEUE — nothing is applied to video_tags until Brix approves.
+	DB.Exec(`CREATE TABLE IF NOT EXISTS video_visual_analysis (
+		video_id INTEGER PRIMARY KEY,
+		analysis TEXT NOT NULL DEFAULT '',
+		model TEXT NOT NULL DEFAULT '',
+		frames_analyzed INTEGER NOT NULL DEFAULT 0,
+		cost_usd REAL NOT NULL DEFAULT 0,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
+	)`)
+	DB.Exec(`CREATE TABLE IF NOT EXISTS visual_tag_suggestions (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		video_id INTEGER NOT NULL,
+		tag_name TEXT NOT NULL,
+		confidence REAL NOT NULL DEFAULT 0,
+		reason TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'pending',
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		reviewed_at DATETIME,
+		FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE,
+		UNIQUE(video_id, tag_name)
+	)`)
+	DB.Exec(`CREATE INDEX IF NOT EXISTS idx_visual_suggestions_status ON visual_tag_suggestions(status, confidence DESC)`)
+	DB.Exec(`CREATE INDEX IF NOT EXISTS idx_visual_suggestions_video ON visual_tag_suggestions(video_id)`)
+
+	var hasVisualAt int
+	DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('videos') WHERE name = 'visual_analyzed_at'`).Scan(&hasVisualAt)
+	if hasVisualAt == 0 {
+		if _, err := DB.Exec(`ALTER TABLE videos ADD COLUMN visual_analyzed_at DATETIME`); err != nil && !isColumnExistsError(err) {
+			log.Printf("Migration 74 (videos.visual_analyzed_at): %v", err)
+		} else {
+			log.Println("Migration 74: Added videos.visual_analyzed_at")
+		}
+	}
+
 	return nil
 }
 

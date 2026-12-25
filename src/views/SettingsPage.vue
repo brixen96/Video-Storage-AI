@@ -576,7 +576,7 @@
 					<div class="setting-item">
 						<div class="setting-info">
 							<h4>API Port</h4>
-							<p>The port the backend API server listens on. Default: 8080.</p>
+							<p>The port the backend API server listens on. Default: 3001.</p>
 						</div>
 						<div class="setting-control">
 							<input
@@ -791,7 +791,7 @@ export default {
 			aiTestingConnection: false,
 			aiSavingConfig: false,
 			// Server / app config
-			appConfig: { server_port: '8080' },
+			appConfig: { server_port: '3001' },
 			savingAppConfig: false,
 			appVersion: null,
 			// Update checker
@@ -1011,7 +1011,7 @@ export default {
 		async loadAppConfig() {
 			try {
 				const response = await appConfigAPI.get()
-				this.appConfig = response.data?.data || { server_port: '8080' }
+				this.appConfig = response.data?.data || { server_port: '3001' }
 			} catch (error) {
 				console.error('Failed to load app config:', error)
 			}

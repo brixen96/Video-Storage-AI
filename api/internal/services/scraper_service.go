@@ -1,12 +1,15 @@
 package services
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -14,13 +17,14 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/brixen96/video-storage-ai/internal/database"
 	"github.com/brixen96/video-storage-ai/internal/models"
+	"golang.org/x/net/proxy"
 )
 
 // domainMigrations maps old domains to their current replacements.
 // When a scraper encounters a URL with an old domain, it automatically redirects.
 var domainMigrations = map[string]string{
-	"simpcity.is":  "simpcity.cr",
-	"simpcity.su":  "simpcity.cr",
+	"simpcity.is": "simpcity.cr",
+	"simpcity.su": "simpcity.cr",
 }
 
 // migrateURL applies domain migrations to a URL, returning the updated URL.
@@ -98,10 +102,63 @@ func NewScraperService(activitySvc *ActivityService, aiCompanionSvc *AICompanion
 		},
 	}
 
+	// Route scraper traffic through a proxy/VPN when configured. simpcity.cr is
+	// behind DDoS-Guard, which blocks the server's normal IP (403/504), so this
+	// is the only way unattended scraping works.
+	svc.applyProxy()
+
 	// Load session cookie from database
 	svc.loadSessionCookieFromDB()
 
 	return svc
+}
+
+// applyProxy configures the scraper's HTTP transport to use SCRAPER_PROXY_URL.
+// Only scraper traffic is affected — the rest of the app keeps its normal route.
+//
+// Read straight from the environment rather than the Config struct: the scraper
+// is constructed lazily and may be built before/after config load, and this
+// keeps the proxy setting independent of that ordering.
+func (s *ScraperService) applyProxy() {
+	proxyURL := strings.TrimSpace(os.Getenv("SCRAPER_PROXY_URL"))
+	if proxyURL == "" {
+		return
+	}
+
+	parsed, err := url.Parse(proxyURL)
+	if err != nil {
+		log.Printf("[Scraper] invalid SCRAPER_PROXY_URL %q: %v — using direct connection", proxyURL, err)
+		return
+	}
+
+	// socks5:// needs a SOCKS dialer; http/https work via the standard transport.
+	switch strings.ToLower(parsed.Scheme) {
+	case "socks5", "socks5h":
+		dialer, derr := proxy.SOCKS5("tcp", parsed.Host, nil, proxy.Direct)
+		if derr != nil {
+			log.Printf("[Scraper] failed to build SOCKS5 dialer for %q: %v — using direct connection", proxyURL, derr)
+			return
+		}
+		s.httpClient.Transport = &http.Transport{
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return dialer.Dial(network, addr)
+			},
+			MaxIdleConns:        20,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 15 * time.Second,
+		}
+		log.Printf("[Scraper] routing scraper traffic through SOCKS5 proxy %s", parsed.Host)
+	case "http", "https":
+		s.httpClient.Transport = &http.Transport{
+			Proxy:               http.ProxyURL(parsed),
+			MaxIdleConns:        20,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 15 * time.Second,
+		}
+		log.Printf("[Scraper] routing scraper traffic through HTTP proxy %s", parsed.Host)
+	default:
+		log.Printf("[Scraper] unsupported proxy scheme %q (use http, https, socks5 or socks5h) — using direct connection", parsed.Scheme)
+	}
 }
 
 // ScrapeThread scrapes a single thread from simpcity.cr
@@ -124,82 +181,38 @@ func (s *ScraperService) ScrapeThread(threadURL string) (*models.ScrapedThread, 
 	}
 
 	// Retry logic for server errors (500, 502, 503)
-	var resp *http.Response
 	var doc *goquery.Document
 	maxRetries := 3
 	retryDelay := 10 * time.Second
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
-		// Create request with authentication
-		req, reqErr := http.NewRequest("GET", cleanURL, nil)
-		if reqErr != nil {
-			return nil, fmt.Errorf("failed to create request: %w", reqErr)
-		}
-
-		// Add session cookie if available
-		hasCookie := s.sessionCookie != ""
-		if hasCookie {
-			req.Header.Set("Cookie", s.sessionCookie)
-		}
-
-		// Add user agent to mimic browser
-		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-		req.Header.Set("Accept-Language", "en-US,en;q=0.5")
-		req.Header.Set("Accept-Encoding", "identity") // Prevent compressed responses Go can't decode (e.g. Brotli)
-
-		// Fetch the page
-		log.Printf("Making HTTP request to %s (attempt %d/%d, has cookie: %v)", cleanURL, attempt+1, maxRetries+1, hasCookie)
+		// fetchPageHTML prefers the browser bridge (the only path that gets past
+		// DDoS-Guard) and falls back to direct HTTP for unprotected sites.
+		log.Printf("Fetching %s (attempt %d/%d)", cleanURL, attempt+1, maxRetries+1)
 		requestStart := time.Now()
-		resp, err = s.httpClient.Do(req)
+		html, finalURL, status, err := s.fetchPageHTML(cleanURL)
 		requestDuration := time.Since(requestStart)
 
 		if err != nil {
-			log.Printf("HTTP request failed after %v: %v", requestDuration, err)
-			return nil, fmt.Errorf("failed to fetch thread: %w", err)
-		}
-		log.Printf("HTTP request completed in %v, status: %d", requestDuration, resp.StatusCode)
-
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			resp.Body.Close()
-			return nil, fmt.Errorf("authentication required - please set session cookie")
-		}
-
-		// Handle server errors with retry
-		if resp.StatusCode >= 500 && resp.StatusCode < 600 {
-			resp.Body.Close()
-			if attempt < maxRetries {
+			log.Printf("Fetch failed after %v: %v", requestDuration, err)
+			// Retry transient server errors; surface everything else.
+			if status >= 500 && status < 600 && attempt < maxRetries {
 				waitTime := retryDelay * time.Duration(attempt+1)
-				log.Printf("Server error (%d). Waiting %v before retry %d/%d", resp.StatusCode, waitTime, attempt+1, maxRetries)
+				log.Printf("Server error (%d). Waiting %v before retry %d/%d", status, waitTime, attempt+1, maxRetries)
 				time.Sleep(waitTime)
 				continue
 			}
-			return nil, fmt.Errorf("server error after %d retries: %d", maxRetries, resp.StatusCode)
-		}
-
-		// Handle rate limiting
-		if resp.StatusCode == http.StatusTooManyRequests {
-			resp.Body.Close()
-			if attempt < maxRetries {
+			if status == http.StatusTooManyRequests && attempt < maxRetries {
 				waitTime := retryDelay * time.Duration(attempt+1)
 				log.Printf("Rate limited (429). Waiting %v before retry %d/%d", waitTime, attempt+1, maxRetries)
 				time.Sleep(waitTime)
 				continue
 			}
-			return nil, fmt.Errorf("rate limited after %d retries", maxRetries)
+			return nil, fmt.Errorf("failed to fetch thread: %w", err)
 		}
+		log.Printf("Fetch completed in %v, status: %d, %d bytes", requestDuration, status, len(html))
 
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
-		}
-
-		// Success - parse HTML
-		finalURL := resp.Request.URL.String()
-		log.Printf("HTTP %d from %s (requested: %s)", resp.StatusCode, finalURL, cleanURL)
-
-		doc, err = goquery.NewDocumentFromReader(resp.Body)
-		resp.Body.Close()
+		doc, err = goquery.NewDocumentFromReader(strings.NewReader(html))
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse HTML: %w", err)
 		}
@@ -332,7 +345,7 @@ func (s *ScraperService) ScrapePosts(threadURL string, threadID int64, activityI
 	var allDownloadLinks []*models.ScrapedDownloadLink
 	postNumber := 1
 	currentPage := 1
-	estimatedTotalPages := 0 // Will be updated after first page scrape
+	estimatedTotalPages := 0            // Will be updated after first page scrape
 	var existingPostIDs map[string]bool // Track existing posts for incremental scraping
 
 	// Initialize adaptive rate limiter
@@ -390,99 +403,51 @@ func (s *ScraperService) ScrapePosts(threadURL string, threadID int64, activityI
 		}
 
 		// Enhanced retry logic with exponential backoff
-		var resp *http.Response
 		var doc *goquery.Document
 		var err error
+		var pageHTML string
 		maxRetries := 5 // Increased from 3 to 5
 		baseRetryDelay := 3 * time.Second
 
 		for attempt := 0; attempt <= maxRetries; attempt++ {
-			// Create request with authentication
-			req, reqErr := http.NewRequest("GET", pageURL, nil)
-			if reqErr != nil {
-				return nil, nil, fmt.Errorf("failed to create request: %w", reqErr)
-			}
-
-			// Add session cookie if available
-			if s.sessionCookie != "" {
-				req.Header.Set("Cookie", s.sessionCookie)
-			}
-
-			// Add user agent
-			req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-
-			// Track response time for adaptive rate limiting
+			// fetchPageHTML prefers the browser bridge (the only path that gets
+			// past DDoS-Guard) and falls back to direct HTTP.
 			requestStart := time.Now()
-			resp, err = s.httpClient.Do(req)
+			html, _, status, ferr := s.fetchPageHTML(pageURL)
 			responseTime := time.Since(requestStart)
-			if err != nil {
-				// Network error - retry with backoff
-				if attempt < maxRetries {
-					waitTime := baseRetryDelay * time.Duration(1<<uint(attempt)) // Exponential: 3s, 6s, 12s, 24s, 48s
-					log.Printf("⚠️ Network error on page %d: %v. Retrying in %v (%d/%d)", currentPage, err, waitTime, attempt+1, maxRetries)
+
+			if ferr != nil {
+				// 404 means no more pages — stop cleanly.
+				if status == http.StatusNotFound {
+					pageHTML = ""
+					break
+				}
+				// Retry transient failures with exponential backoff.
+				if (status >= 500 && status < 600 || status == http.StatusTooManyRequests) && attempt < maxRetries {
+					rateLimiter.RecordResponse(responseTime, status)
+					waitTime := baseRetryDelay * time.Duration(1<<uint(attempt)) // 3s, 6s, 12s, 24s, 48s
+					log.Printf("⚠️ Page %d error (%d). Retrying in %v (%d/%d)", currentPage, status, waitTime, attempt+1, maxRetries)
 					if aid > 0 {
-						s.activityService.UpdateProgressLog(int64(aid), 0, fmt.Sprintf("⚠️ Network error. Retrying in %v (%d/%d)", waitTime, attempt+1, maxRetries))
+						s.activityService.UpdateProgressLog(int64(aid), 0, fmt.Sprintf("⚠️ Error %d. Retrying in %v (%d/%d)", status, waitTime, attempt+1, maxRetries))
 					}
 					time.Sleep(waitTime)
 					continue
 				}
-				return nil, nil, fmt.Errorf("network error after %d retries: %w", maxRetries, err)
-			}
-
-			if resp.StatusCode == http.StatusNotFound {
-				// No more pages
-				resp.Body.Close()
-				break
-			}
-
-			// Handle rate limiting with exponential backoff
-			if resp.StatusCode == http.StatusTooManyRequests {
-				resp.Body.Close()
-				// Record rate limit for adaptive adjustment
-				rateLimiter.RecordResponse(responseTime, resp.StatusCode)
-				if attempt < maxRetries {
-					waitTime := baseRetryDelay * time.Duration(1<<uint(attempt)) // Exponential backoff
-					log.Printf("⚠️ Rate limited (429) on page %d. Waiting %v before retry %d/%d", currentPage, waitTime, attempt+1, maxRetries)
-					if aid > 0 {
-						s.activityService.UpdateProgressLog(int64(aid), 0, fmt.Sprintf("⚠️ Rate limited. Waiting %v before retry %d/%d", waitTime, attempt+1, maxRetries))
-					}
-					time.Sleep(waitTime)
-					continue
-				}
-				return nil, nil, fmt.Errorf("rate limited after %d retries (429)", maxRetries)
-			}
-
-			// Handle server errors (500, 502, 503) with retry
-			if resp.StatusCode >= 500 && resp.StatusCode < 600 {
-				resp.Body.Close()
-				// Record server error for adaptive adjustment
-				rateLimiter.RecordResponse(responseTime, resp.StatusCode)
-				if attempt < maxRetries {
-					waitTime := baseRetryDelay * time.Duration(1<<uint(attempt))
-					log.Printf("⚠️ Server error %d on page %d. Retrying in %v (%d/%d)", resp.StatusCode, currentPage, waitTime, attempt+1, maxRetries)
-					if aid > 0 {
-						s.activityService.UpdateProgressLog(int64(aid), 0, fmt.Sprintf("⚠️ Server error %d. Retrying in %v (%d/%d)", resp.StatusCode, waitTime, attempt+1, maxRetries))
-					}
-					time.Sleep(waitTime)
-					continue
-				}
-				return nil, nil, fmt.Errorf("server error %d after %d retries", resp.StatusCode, maxRetries)
-			}
-
-			if resp.StatusCode != http.StatusOK {
-				resp.Body.Close()
-				return nil, nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+				return nil, nil, fmt.Errorf("failed to fetch page %d: %w", currentPage, ferr)
 			}
 
 			// Record successful response for adaptive rate limiting
-			rateLimiter.RecordResponse(responseTime, resp.StatusCode)
-
-			// Success - break out of retry loop
+			rateLimiter.RecordResponse(responseTime, status)
+			pageHTML = html
 			break
 		}
 
-		doc, err = goquery.NewDocumentFromReader(resp.Body)
-		resp.Body.Close()
+		if pageHTML == "" {
+			// 404 — no more pages to scrape.
+			break
+		}
+
+		doc, err = goquery.NewDocumentFromReader(strings.NewReader(pageHTML))
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to parse HTML: %w", err)
 		}

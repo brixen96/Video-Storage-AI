@@ -126,7 +126,7 @@ This is where the project truly shines. The feature set is remarkable for a solo
 ### What Concerns Me
 - **Oversized components** — Average view is ~900 lines. This makes code review, debugging, and refactoring painful.
 - **Inconsistent API patterns** — Some methods accept `signal`, others don't. Some return unwrapped data, others don't.
-- **Hardcoded `localhost:8080`** in `videosAPI.getThumbnail` — breaks any non-localhost deployment
+- **Hardcoded `localhost:3001`** in `videosAPI.getThumbnail` — breaks any non-localhost deployment
 - **120+ FontAwesome icons imported** — significant bundle bloat for icons that may not all be used
 - **No CSS design system** — Colors are hardcoded hex values scattered across 13,745 lines of CSS. No CSS custom properties for theming.
 - **`keep-alive` without `onActivated`** — Cached views show stale data when navigating back

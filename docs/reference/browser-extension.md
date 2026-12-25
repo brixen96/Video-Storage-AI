@@ -3,7 +3,7 @@
 Lets the AI Companion see and work with Emil's **real Firefox**: current page,
 open tabs, downloads, history, bookmarks — plus actions (navigate, click, type,
 scroll). The user keeps his normal Firefox: real logins, bookmarks, extensions.
-The extension only ever talks to the local backend (`localhost:8080`).
+The extension only ever talks to the local backend (`localhost:3001`).
 
 ## Architecture
 
@@ -81,14 +81,14 @@ account changes unless explicitly told, `submit=true` only when asked.
 
 - **Override the default CSP or `ws://` gets force-upgraded to `wss://`.**
   Firefox MV3's default CSP is `script-src 'self'; upgrade-insecure-requests;`
-  — the latter silently rewrites `ws://127.0.0.1:8080/...` to `wss://...`, our
+  — the latter silently rewrites `ws://127.0.0.1:3001/...` to `wss://...`, our
   plain-HTTP backend refuses TLS, and the socket dies with **close code 1015**
   plus console noise `Content-Security-Policy: Upgrading insecure request`.
   Fix (MDN-documented opt-out): `"content_security_policy":
   {"extension_pages": "script-src 'self'"}` — a policy that excludes
   `upgrade-insecure-requests`. Data still only travels to loopback.
 - **Use `127.0.0.1`, NEVER `localhost`, in the bridge URL.** The API binds
-  `127.0.0.1:8080` (IPv4 loopback only); `localhost` resolves to `::1` first,
+  `127.0.0.1:3001` (IPv4 loopback only); `localhost` resolves to `::1` first,
   so WS attempts hit v6 → connection refused → *zero server-side logs* and a
   permanently `connected:false` status. Browsers/axios keep working (they race
   both families), which makes the bug look extension-specific. Symptom signature:
@@ -121,14 +121,69 @@ account changes unless explicitly told, `submit=true` only when asked.
 
 1. Backend + frontend running (or services up).
 2. `about:debugging` → This Firefox → Load Temporary Add-on → pick `extension/manifest.json`.
-3. Console of background shows nothing fatal; `GET :8080/api/v1/browser/status` shows `connected:true`.
+3. Console of background shows nothing fatal; `GET :3001/api/v1/browser/status` shows `connected:true`.
 4. AI → Browser tab shows live screenshots; ask the Companion "what page am I on?".
 
 ## Release / signing (AMO unlisted)
 
-1. `npx web-ext build` → `extension/web-ext-artifacts/*.zip` (gitignored).
-2. AMO developer hub (Mozilla account, unlisted addon) → upload zip → review (usually fast for unlisted) → download signed `.xpi`.
-3. Install the `.xpi` in Firefox once (permanent, survives restarts; temporary loads do not).
-4. Rebuild zip on every extension change and re-upload as a new version.
+Temporary add-ons vanish when Firefox closes. Signing makes the install permanent.
 
-Override the backend URL if needed: `browser.storage.local.set({ bridgeUrl: "ws://host:port/api/v1/browser/ws" })`.
+### One-time setup
+
+1. Open <https://addons.mozilla.org/developers/addon/api/key/> and sign in with
+   your Mozilla account.
+2. Click **Generate new credentials**. You get a **JWT issuer** and **JWT secret**.
+3. Put them in the environment (never in a file):
+
+```powershell
+$env:WEB_EXT_API_KEY    = "user:12345678:123"
+$env:WEB_EXT_API_SECRET = "your-secret-here"
+```
+
+### Sign
+
+```powershell
+cd extension
+.\sign-extension.ps1
+```
+
+The script lints, builds, signs, and reports the `.xpi` path + SHA256. It fails
+fast with instructions if credentials are missing.
+
+Manual equivalent:
+
+```powershell
+npx web-ext sign --config .web-ext-config.cjs
+```
+
+### Install the signed .xpi
+
+1. Firefox → `about:addons`
+2. Gear icon (top right) → **Install Add-on From File...**
+3. Pick `extension/web-ext-artifacts/*.xpi`
+
+It now survives Firefox restarts.
+
+### Re-signing after a change
+
+AMO rejects a version that already exists. Bump `version` in `manifest.json`
+first (e.g. `1.0.0` → `1.0.1`), then re-run the script.
+
+### Notes
+
+- `channel: "unlisted"` = self-distributed, no public AMO listing, no full review
+  queue. Correct for a personal bridge extension.
+- `web-ext lint` must be clean (0 errors / 0 warnings) before signing — same gate
+  as `go build` and `npm run build`.
+- **Packaging**: `web-ext` has no `include` option and rejects `ignoreFiles` inside
+  the config's `build` block. Pass it as a CLI flag instead:
+  `--ignore-files "sign-extension.ps1" ".web-ext-config.cjs"`. Without it, dev
+  tooling ships inside the xpi. The script already does this.
+- **Clock skew is the #1 signing failure.** AMO rejects JWTs whose `iat` is more
+  than ~60s off, reporting `Unauthorized / JWT iat is invalid` — which reads like a
+  bad API key. The script checks drift against Google's HTTP `Date` header before
+  uploading and prints the exact `w32tm` fix commands if it's off.
+- `*.xpi`, `web-ext-artifacts/`, and `.amo-upload-uuid` are gitignored. Never commit
+  signed artifacts or credentials.
+- Override the backend URL if needed:
+  `browser.storage.local.set({ bridgeUrl: "ws://host:port/api/v1/browser/ws" })`.

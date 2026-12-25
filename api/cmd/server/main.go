@@ -199,7 +199,7 @@ func main() {
 	svcConfig := &service.Config{
 		Name:             "VideoStorageAI-API",
 		DisplayName:      "Video Storage AI - API Server",
-		Description:      "Video Storage AI backend API server (port 8080 by default).",
+		Description:      "Video Storage AI backend API server (port 3001 by default).",
 		WorkingDirectory: exeDir,
 		Option: service.KeyValue{
 			"StartType":              "automatic",

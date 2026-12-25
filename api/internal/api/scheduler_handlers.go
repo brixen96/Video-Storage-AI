@@ -155,12 +155,12 @@ func createJob(c *gin.Context) {
 	}
 
 	var req struct {
-		JobType        string                 `json:"job_type" binding:"required"`
-		ScheduleType   string                 `json:"schedule_type" binding:"required"`
-		ScheduleConfig models.ScheduleConfig  `json:"schedule_config"`
-		TargetType     string                 `json:"target_type"`
-		TargetID       *int64                 `json:"target_id"`
-		Enabled        bool                   `json:"enabled"`
+		JobType        string                `json:"job_type" binding:"required"`
+		ScheduleType   string                `json:"schedule_type" binding:"required"`
+		ScheduleConfig models.ScheduleConfig `json:"schedule_config"`
+		TargetType     string                `json:"target_type"`
+		TargetID       *int64                `json:"target_id"`
+		Enabled        bool                  `json:"enabled"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -172,7 +172,7 @@ func createJob(c *gin.Context) {
 	}
 
 	// Validate job type
-	validJobTypes := []string{"scrape_thread", "verify_links", "cleanup_old_activities", "cleanup_old_audit_logs"}
+	validJobTypes := []string{"scrape_thread", "verify_links", "cleanup_old_activities", "cleanup_old_audit_logs", "visual_scan"}
 	isValid := false
 	for _, validType := range validJobTypes {
 		if req.JobType == validType {
@@ -183,7 +183,7 @@ func createJob(c *gin.Context) {
 	if !isValid {
 		c.JSON(http.StatusBadRequest, models.ErrorResponseMsg(
 			"Invalid job type",
-			"Job type must be one of: scrape_thread, verify_links, cleanup_old_activities, cleanup_old_audit_logs",
+			"Job type must be one of: scrape_thread, verify_links, cleanup_old_activities, cleanup_old_audit_logs, visual_scan",
 		))
 		return
 	}

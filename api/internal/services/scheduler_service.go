@@ -293,6 +293,8 @@ func (s *SchedulerService) executeJob(job *models.ScheduledJob) {
 		result = s.executeDatabaseBackup(jobCtx, job)
 	case "cleanup_old_backups":
 		result = s.executeCleanupOldBackups(jobCtx, job)
+	case "visual_scan":
+		result = s.executeVisualScan(jobCtx, job)
 	default:
 		result = &models.JobResult{
 			Success: false,
@@ -570,6 +572,71 @@ func (s *SchedulerService) executeCleanupOldBackups(ctx context.Context, job *mo
 		Success:        true,
 		ItemsProcessed: deletedCount,
 		Message:        fmt.Sprintf("Cleaned up %d old backups (retention: %d days, minimum kept: %d)", deletedCount, retentionDays, keepMinimum),
+	}
+}
+
+// executeVisualScan runs a background frame-scan of unscanned videos.
+// Config: TimeoutMinutes is reused as the batch size (how many videos per run).
+// The scan runs synchronously inside the job so the scheduler's execution
+// history records the real outcome; the runner is used so the UI can watch it.
+func (s *SchedulerService) executeVisualScan(ctx context.Context, job *models.ScheduledJob) *models.JobResult {
+	var config models.ScheduleConfig
+	if err := json.Unmarshal([]byte(job.ScheduleConfig), &config); err != nil {
+		return &models.JobResult{
+			Success: false,
+			Message: fmt.Sprintf("Failed to parse config: %v", err),
+		}
+	}
+
+	batchSize := 100
+	if config.TimeoutMinutes > 0 {
+		batchSize = config.TimeoutMinutes
+	}
+
+	runner := GetVisionScanRunner()
+	if runner.IsRunning() {
+		return &models.JobResult{
+			Success: false,
+			Message: "A visual scan is already running — skipping this run",
+		}
+	}
+
+	status, err := runner.StartScan(batchSize, nil)
+	if err != nil {
+		return &models.JobResult{
+			Success: false,
+			Message: fmt.Sprintf("Failed to start visual scan: %v", err),
+		}
+	}
+
+	// Wait for the background scan to finish so the job result is accurate.
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			runner.StopScan()
+			return &models.JobResult{
+				Success: false,
+				Message: "Visual scan cancelled",
+			}
+		case <-ticker.C:
+			st := runner.Status()
+			if !st.Running {
+				return &models.JobResult{
+					Success:        st.Failed == 0,
+					ItemsProcessed: st.Done,
+					ItemsSucceeded: st.Succeeded,
+					ItemsFailed:    st.Failed,
+					Message: fmt.Sprintf("Visual scan complete: %d scanned, %d failed, $%.4f spent",
+						st.Succeeded, st.Failed, st.CostUSD),
+					Details: map[string]interface{}{
+						"cost_usd": st.CostUSD,
+						"total":    status.Total,
+					},
+				}
+			}
+		}
 	}
 }
 
