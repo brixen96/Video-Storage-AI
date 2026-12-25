@@ -147,6 +147,12 @@ export const visualTagsAPI = {
 	stopScan: () => api.post('/visual-tags/scan/stop'),
 }
 
+// Library watcher — keeps the videos table in sync with disk
+export const libraryWatcherAPI = {
+	getStatus: () => api.get('/library-watcher/status'),
+	triggerSweep: () => api.post('/library-watcher/sweep'),
+}
+
 export const studiosAPI = {
 	getAll: () => api.get('/studios'),
 	getById: (id, includeGroups = false) => api.get(`/studios/${id}`, { params: { include_groups: includeGroups } }),

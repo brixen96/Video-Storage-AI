@@ -534,6 +534,13 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 			scheduler.GET("/jobs/:id/history", getJobExecutionHistory) // Get job execution history
 		}
 
+		// Library watcher — keeps the videos table in sync with disk
+		libraryWatcher := v1.Group("/library-watcher")
+		{
+			libraryWatcher.GET("/status", getLibraryWatcherStatus) // Live watcher state + last sweep counters
+			libraryWatcher.POST("/sweep", triggerLibrarySweep)     // Run a full reconciliation now
+		}
+
 		// Auto-Update endpoints
 		autoUpdate := v1.Group("/auto-update")
 		{

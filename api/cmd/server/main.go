@@ -176,6 +176,10 @@ func (p *apiProgram) run() {
 	// Initialize and start the scheduler (auto-update scrapers, scheduled jobs)
 	api.InitScheduler()
 
+	// Start the library watcher — keeps the videos table in sync with disk
+	// (fsnotify on local drives + a 15-minute full reconciliation sweep).
+	services.StartLibraryWatcher()
+
 	// Create HTTP server
 	p.server = &http.Server{
 		Addr:         fmt.Sprintf("%s:%s", cfg.Server.Host, cfg.Server.Port),

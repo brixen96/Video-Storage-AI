@@ -57,6 +57,72 @@
 				</div>
 			</div>
 
+			<!-- Library Watcher -->
+			<div class="section">
+				<h3 class="section-title">
+					<font-awesome-icon :icon="['fas', 'folder-tree']" />
+					Library Watcher
+					<span v-if="watcher" class="status-badge ms-2" :class="watcher.running ? 'badge-healthy' : 'badge-warning'">
+						{{ watcher.running ? 'running' : 'stopped' }}
+					</span>
+				</h3>
+				<div v-if="watcher" class="watcher-card">
+					<div class="watcher-grid">
+						<div class="watcher-metric">
+							<span class="wm-label">Watched folders</span>
+							<span class="wm-value">{{ watcher.watched_dirs }}</span>
+						</div>
+						<div class="watcher-metric">
+							<span class="wm-label">Libraries OK</span>
+							<span class="wm-value">{{ watcher.libraries_ok }} / {{ watcher.libraries_total }}</span>
+						</div>
+						<div class="watcher-metric">
+							<span class="wm-label">Last sweep</span>
+							<span class="wm-value">{{ watcher.last_sweep_at ? formatTime(watcher.last_sweep_at) : 'pending' }}</span>
+						</div>
+						<div class="watcher-metric">
+							<span class="wm-label">Sweep took</span>
+							<span class="wm-value">{{ watcher.last_sweep_ms }} ms</span>
+						</div>
+						<div class="watcher-metric">
+							<span class="wm-label">Added</span>
+							<span class="wm-value text-success">{{ watcher.last_added }}</span>
+						</div>
+						<div class="watcher-metric">
+							<span class="wm-label">Marked missing</span>
+							<span class="wm-value text-warning">{{ watcher.last_missing }}</span>
+						</div>
+						<div class="watcher-metric">
+							<span class="wm-label">Recovered</span>
+							<span class="wm-value text-info">{{ watcher.last_recovered }}</span>
+						</div>
+						<div class="watcher-metric">
+							<span class="wm-label">Next sweep</span>
+							<span class="wm-value">{{ watcher.next_sweep_at ? formatTime(watcher.next_sweep_at) : '—' }}</span>
+						</div>
+					</div>
+
+					<div v-if="watcher.last_errors && watcher.last_errors.length" class="watcher-errors">
+						<font-awesome-icon :icon="['fas', 'triangle-exclamation']" class="me-1" />
+						<strong>Skipped libraries:</strong>
+						<ul>
+							<li v-for="(e, i) in watcher.last_errors" :key="i">{{ e }}</li>
+						</ul>
+					</div>
+
+					<div class="watcher-actions">
+						<button class="btn btn-sm btn-outline-primary" :disabled="sweeping" @click="runSweep">
+							<font-awesome-icon :icon="['fas', 'rotate']" :spin="sweeping" />
+							Run sweep now
+						</button>
+						<span class="text-muted small ms-2">
+							Files are picked up instantly on local drives; network shares are reconciled on the {{ watcher.sweep_interval }} sweep.
+						</span>
+					</div>
+				</div>
+				<div v-else class="text-muted small">Watcher status unavailable.</div>
+			</div>
+
 			<!-- Database Health -->
 			<div class="section">
 				<h3 class="section-title">
@@ -326,7 +392,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, getCurrentInstance } from 'vue'
-import { API_ORIGIN } from '@/services/api'
+import { API_ORIGIN, libraryWatcherAPI } from '@/services/api'
 
 const { proxy } = getCurrentInstance()
 const toast = proxy.$toast
@@ -334,6 +400,8 @@ const toast = proxy.$toast
 const loading = ref(true)
 const health = ref(null)
 const lastUpdated = ref(null)
+const watcher = ref(null)
+const sweeping = ref(false)
 let refreshInterval = null
 
 const overallStatus = computed(() => {
@@ -362,6 +430,33 @@ const refreshHealth = async () => {
 		toast.error('Failed to connect to server')
 	} finally {
 		loading.value = false
+	}
+	loadWatcher()
+}
+
+// The watcher status is a separate endpoint; a failure here must not break the
+// rest of the health page.
+const loadWatcher = async () => {
+	try {
+		const res = await libraryWatcherAPI.getStatus()
+		watcher.value = res?.data ?? res
+	} catch (error) {
+		console.error('Failed to load library watcher status:', error)
+		watcher.value = null
+	}
+}
+
+const runSweep = async () => {
+	sweeping.value = true
+	try {
+		await libraryWatcherAPI.triggerSweep()
+		toast.success('Library sweep started')
+		// Give the sweep a moment, then refresh the counters.
+		setTimeout(loadWatcher, 4000)
+	} catch (error) {
+		toast.error(error?.message || 'Failed to start sweep')
+	} finally {
+		sweeping.value = false
 	}
 }
 
@@ -654,6 +749,62 @@ onBeforeUnmount(() => {
 	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 	gap: 1.5rem;
 	margin-bottom: 2rem;
+}
+
+/* Library watcher card */
+.watcher-card {
+	background: rgba(255, 255, 255, 0.03);
+	backdrop-filter: blur(20px);
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: 12px;
+	padding: 1.25rem 1.5rem;
+	margin-bottom: 2rem;
+}
+
+.watcher-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 1rem;
+	margin-bottom: 1rem;
+}
+
+.watcher-metric {
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+}
+
+.wm-label {
+	font-size: 0.72rem;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-muted, #888);
+}
+
+.wm-value {
+	font-size: 1.05rem;
+	font-weight: 600;
+}
+
+.watcher-errors {
+	background: rgba(255, 193, 7, 0.1);
+	border: 1px solid rgba(255, 193, 7, 0.3);
+	border-radius: 8px;
+	padding: 0.6rem 0.85rem;
+	font-size: 0.82rem;
+	margin-bottom: 1rem;
+}
+
+.watcher-errors ul {
+	margin: 0.35rem 0 0;
+	padding-left: 1.2rem;
+}
+
+.watcher-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
 }
 
 .resources-grid {

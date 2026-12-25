@@ -118,11 +118,11 @@ type VisualAnalysis struct {
 
 // VisualTagSuggestion is one row of the review queue.
 type VisualTagSuggestion struct {
-	ID         int64   `json:"id"`
-	VideoID    int64   `json:"video_id"`
-	VideoTitle string  `json:"video_title,omitempty"`
-	Thumbnail  string  `json:"thumbnail_path,omitempty"`
-	TagName    string  `json:"tag_name"`
+	ID         int64  `json:"id"`
+	VideoID    int64  `json:"video_id"`
+	VideoTitle string `json:"video_title,omitempty"`
+	Thumbnail  string `json:"thumbnail_path,omitempty"`
+	TagName    string `json:"tag_name"`
 	// ContentType is the video's own content type (regular/zoo/3d). The tag
 	// name alone is ambiguous — the library has the same name in several
 	// categories — so the UI shows which taxonomy this suggestion belongs to.
